@@ -9,9 +9,30 @@ let lastGood = null; // remember the model that worked, start with it next time
 
 export const aiConfigured = () => Boolean(process.env.GEMINI_API_KEY);
 
-function modelList() {
+let found = null, foundAt = 0, listError = '';
+// Ask Google which models this key can really use, so a retired or mistyped model name never breaks the AI
+async function discover(force = false) {
+  if (!aiConfigured()) return [];
+  if (!force && found && Date.now() - foundAt < 3600e3) return found;
+  try {
+    const r = await fetch(`${BASE}?pageSize=200`, { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY }, signal: AbortSignal.timeout(6000) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { listError = `${r.status} ${data.error?.message || ''}`.trim(); return found || []; }
+    listError = '';
+    const names = (data.models || []).filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+      .map((m) => m.name.replace('models/', ''))
+      .filter((n) => /^gemini-/.test(n) && /flash/.test(n) && !/(image|tts|live|embed|audio|robotics|computer|vision|exp)/.test(n));
+    const rank = (n) => [/preview/.test(n) ? 1 : 0, -parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0), /lite/.test(n) ? 1 : 0];
+    names.sort((a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return a.localeCompare(b); });
+    found = names; foundAt = Date.now();
+    return found;
+  } catch (e) { listError = e.name === 'TimeoutError' ? 'timed out while asking Google for the model list' : e.message; return found || []; }
+}
+
+async function modelList() {
   const first = [lastGood, process.env.GEMINI_MODEL].filter(Boolean);
-  return [...new Set([...first, ...FALLBACK_MODELS])];
+  const live = await discover();
+  return [...new Set([...first, ...live.slice(0, 3), ...FALLBACK_MODELS])].slice(0, 6);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,7 +72,7 @@ export async function askJSON(input, { system, timeout = 15000, total = 30000 } 
     : [{ role: 'user', parts: [{ text: input }] }];
   let lastError = 'unknown error';
 
-  for (const model of modelList()) {
+  for (const model of await modelList()) {
     if (Date.now() - started > total - 1500) break;
     const body = {
       contents,
@@ -88,4 +109,22 @@ export async function askJSON(input, { system, timeout = 15000, total = 30000 } 
   }
   const e = new Error(lastError); e.code = 'busy';
   throw e;
+}
+
+// A readable reason for the admin screens (never shown to shoppers)
+export function aiMessage(e) {
+  if (e.code === 'no_key' || e.code === 'auth') return e.message;
+  return `AI could not answer (${e.message}). Open "Test AI connection" on the AI tools page to see which model works.`;
+}
+
+// Used by the "Test AI connection" button in the admin panel
+export async function checkAI() {
+  const out = { keySet: aiConfigured(), configuredModel: process.env.GEMINI_MODEL || '(not set)', available: [], listError: '', test: null };
+  if (!out.keySet) return out;
+  out.available = (await discover(true)).slice(0, 8);
+  out.listError = listError;
+  const t0 = Date.now();
+  try { await askJSON('Return exactly this JSON: {"ok": true}', { total: 25000 }); out.test = { ok: true, model: lastGood, ms: Date.now() - t0 }; }
+  catch (e) { out.test = { ok: false, error: e.message }; }
+  return out;
 }

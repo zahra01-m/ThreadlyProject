@@ -1,6 +1,6 @@
 import { Product, Order } from './models.js';
 import { chartFor, suggest } from './sizecharts.js';
-import { askJSON } from './ai.js';
+import { askJSON, aiMessage, checkAI } from './ai.js';
 
 const hits = new Map();
 function limit(req, res, next) {
@@ -12,12 +12,14 @@ function limit(req, res, next) {
 const cache = new Map();
 
 export function aiTools(app, { auth, admin, fail }) {
+  app.get('/api/admin/ai-check', auth, admin, async (req, res) => res.json(await checkAI()));
+
   app.post('/api/ai/content', auth, admin, async (req, res) => {
     try {
       res.json(await askJSON(`Write clothing product content for Threadly (Pakistan). Do not invent fabric or features not in the keywords.
 Return JSON {"title": string, "description": string, "tags": string[], "metaDescription": string}.
 KEYWORDS: ${String(req.body.keywords).slice(0, 300)}`));
-    } catch (e) { console.error(e.message); fail(res, 502, 'AI is busy, try again'); }
+    } catch (e) { console.error(e.message); fail(res, 502, aiMessage(e)); }
   });
 
   app.post('/api/ai/marketing', auth, admin, async (req, res) => {
@@ -25,7 +27,7 @@ KEYWORDS: ${String(req.body.keywords).slice(0, 300)}`));
       res.json(await askJSON(`Brand: Threadly, tagline "Wear your story", friendly and honest voice.
 Write 3 options of type "${String(req.body.type)}" about: ${String(req.body.topic).slice(0, 300)}.
 Do not invent discounts or prices. Return JSON {"options": string[]}.`));
-    } catch (e) { console.error(e.message); fail(res, 502, 'AI is busy, try again'); }
+    } catch (e) { console.error(e.message); fail(res, 502, aiMessage(e)); }
   });
 
   app.post('/api/ai/size', limit, async (req, res) => {
