@@ -246,6 +246,7 @@ export function shop(app, { auth, admin, fail }) {
     if (set.status === 'Cancelled' && ['Cancelled', 'Delivered'].includes(before.status)) return fail(res, 400, 'This order cannot be cancelled');
     if (before.status === 'Cancelled' && set.status && set.status !== 'Cancelled') return fail(res, 400, 'Cancelled orders cannot be reopened');
     if (set.status === 'Delivered' && before.paymentMethod === 'cod') set.paymentStatus = 'Paid';
+    if (set.status === 'Delivered' && before.status !== 'Delivered') set.deliveredAt = new Date(); // starts the return window
     let order;
     try { order = await Order.findByIdAndUpdate(before._id, { $set: set }, { new: true, runValidators: true }); }
     catch (e) { return fail(res, 400, e.message); }

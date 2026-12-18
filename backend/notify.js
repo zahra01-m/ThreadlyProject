@@ -33,3 +33,15 @@ export async function notify(order, stage) {
     results.forEach((r) => r.status === 'rejected' && console.error(r.reason.message));
   } catch (e) { console.error('Notify error:', e.message); }
 }
+
+// A free-text message (used for return and exchange updates)
+export async function notifyText(order, subject, text) {
+  try {
+    const user = await User.findById(order.user);
+    const results = await Promise.allSettled([
+      email(user.email, subject, `Hi ${user.name}, ${text}`),
+      whatsapp(order.phone, `Hi ${user.name}, ${text}`),
+    ]);
+    results.forEach((r) => r.status === 'rejected' && console.error(r.reason.message));
+  } catch (e) { console.error('Notify error:', e.message); }
+}

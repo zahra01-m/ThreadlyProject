@@ -44,6 +44,14 @@ export const Order = model('Order', new Schema({
   paidAt: Date,
   courier: String,
   trackingNumber: String,
+  deliveredAt: Date,
+  // Return / exchange request (see returns.js). `kind` is Return or Exchange; `items` are positions in the items list above.
+  returnReq: {
+    kind: { type: String, enum: ['Return', 'Exchange'] },
+    reason: String, details: String, items: [Number],
+    status: { type: String, enum: ['Requested', 'Approved', 'Rejected', 'Received', 'Refunded', 'Exchanged'] },
+    adminNote: String, requestedAt: Date, resolvedAt: Date, restocked: Boolean,
+  },
   status: { type: String, enum: ['Pending', 'Shipped', 'Delivered', 'Cancelled'], default: 'Pending' },
 }, { timestamps: true }));
 

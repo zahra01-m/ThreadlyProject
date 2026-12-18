@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../lib/api';
+import { saveLogin } from '../../lib/auth';
 
 const CLIENT = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 const savedRef = () => { try { return localStorage.getItem('ref') || ''; } catch { return ''; } };
@@ -20,7 +21,7 @@ export default function Login() {
   const [ok, setOk] = useState(false);
   const box = useRef(null);
   const done = (u) => {
-    localStorage.setItem('token', u.token);
+    saveLogin(u);
     setOk(true); setMsg(t('Welcome {{name}}', { name: u.name }));
     setTimeout(() => router.push(u.role === 'admin' ? '/admin' : '/'), 1100);
   };
@@ -51,7 +52,7 @@ export default function Login() {
     <div className="auth">
       <div className="auth-art">
         <span className="bubble b1" /><span className="bubble b2" /><span className="bubble b3" />
-        <img src="/mark.png" alt="Threadly" />
+        <img src="/mark-sm.png" alt="Threadly" width="140" height="141" />
         <h2>{t('Wear your')} {t('story.')}</h2>
         <p>{t('Sign in to track orders, save favourites and earn points.')}</p>
       </div>

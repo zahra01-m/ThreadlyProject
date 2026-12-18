@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-const pages = [['/admin', '📊', 'Dashboard'], ['/admin/orders', '📦', 'Orders'], ['/admin/products', '👗', 'Products'], ['/admin/stock', '🗃️', 'Stock'],
+const pages = [['/admin', '📊', 'Dashboard'], ['/admin/orders', '📦', 'Orders'], ['/admin/returns', '↩', 'Returns'], ['/admin/products', '👗', 'Products'], ['/admin/stock', '🗃️', 'Stock'],
   ['/admin/customers', '👥', 'Customers'], ['/admin/campaigns', '📣', 'Campaigns'], ['/admin/deals', '🏷️', 'Deals'], ['/admin/banners', '🖼️', 'Banners'],
   ['/admin/blog', '📝', 'Blog'], ['/admin/reviews', '⭐', 'Reviews'], ['/admin/ai', '✨', 'AI tools']];
 

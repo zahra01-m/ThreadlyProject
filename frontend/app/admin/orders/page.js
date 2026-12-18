@@ -10,7 +10,7 @@ function Row({ o, done }) {
   const save = () => api(`/api/orders/${o._id}`, 'PATCH', s).then(() => done('Saved')).catch((e) => done(e.message));
   return (
     <div className="card">
-      <b>{o._id.slice(-6)}</b> <span className={`pill ${o.status}`}>{o.status}</span> <span className={`pill ${String(o.paymentStatus).replace(/ /g, '-')}`}>{o.paymentStatus}</span> | {o.items.map((i) => `${i.name} (${i.size}) x${i.qty}`).join(', ')}<br />
+      <b>{String(o._id).slice(-6)}</b> <span className={`pill ${o.status}`}>{o.status}</span> <span className={`pill ${String(o.paymentStatus).replace(/ /g, '-')}`}>{o.paymentStatus}</span>{o.returnReq?.status && <> <a href="/admin/returns" className={`pill ${o.returnReq.status}`}>↩ {o.returnReq.kind}: {o.returnReq.status}</a></>} | {o.items.map((i) => `${i.name} (${i.size}) x${i.qty}`).join(', ')}<br />
       PKR {o.total} | {o.paymentMethod}{o.cardLast4 ? ` (${o.cardBrand} •••• ${o.cardLast4})` : ''} {o.txnId && `(ref ${o.txnId})`}<br />
       {o.name} | {o.phone} | {o.address}, {o.city}<br />
       <div className="row">
@@ -28,7 +28,7 @@ function Row({ o, done }) {
 export default function Admin() {
   const [orders, setOrders] = useState([]);
   const [msg, setMsg] = useState('');
-  const load = () => api('/api/orders').then(setOrders).catch((e) => setMsg(e.message));
+  const load = () => api('/api/orders').then((l) => setOrders(Array.isArray(l) ? l.filter((x) => x && x._id) : [])).catch((e) => setMsg(e.message));
   useEffect(() => { load(); }, []);
   return (<>
     <h1>Admin: Orders</h1>

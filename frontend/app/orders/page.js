@@ -1,9 +1,11 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../lib/api';
 import { track } from '../../lib/track';
 import CardForm, { readCard } from '../card-form';
+import { usePolicy } from '../../lib/policy';
 
 const STEPS = ['Pending', 'Shipped', 'Delivered'];
 const METHODS = { cod: 'Cash on delivery', card: 'Debit / Credit card', wallet: 'JazzCash / Easypaisa / Bank transfer', points: 'Points' };
@@ -39,6 +41,68 @@ function PayNow({ order, done }) {
   </div>);
 }
 
+const RSTEPS = ['Requested', 'Approved', 'Received'];
+const fmt = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+// Return / exchange: request form, or the progress of a request that was already sent
+function ReturnBox({ order, done }) {
+  const { t } = useTranslation();
+  const { days, reasons } = usePolicy();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [picked, setPicked] = useState(() => order.items.map((_, n) => n));
+  const r = order.returnReq;
+
+  if (r?.status) {
+    const final = r.kind === 'Exchange' ? 'Exchanged' : 'Refunded';
+    const flow = [...RSTEPS, final];
+    return (<div className="note returnbox">
+      <b>↩ {t(r.kind)} {t('request')}</b> <span className={`pill ${r.status}`}>{t(r.status)}</span>
+      <p><small>{t(r.reason)}{r.details ? ` — ${r.details}` : ''} · {fmt(r.requestedAt)}</small></p>
+      {r.status === 'Rejected'
+        ? <p className="errmsg">{t('Your request was not approved.')}</p>
+        : <div className="steps">{flow.map((s, n) => <span key={s} className={n <= flow.indexOf(r.status) ? 'on' : ''}>{t(s)}</span>)}</div>}
+      {r.status === 'Approved' && <p>{t('Approved. Please pack the item with its tags and hand it to our courier.')}</p>}
+      {r.adminNote && <p><b>{t('Note from Threadly')}:</b> {r.adminNote}</p>}
+    </div>);
+  }
+  if (order.status !== 'Delivered') return null;
+  const end = new Date(+new Date(order.deliveredAt || order.updatedAt) + days * 864e5);
+  const left = Math.ceil((end - Date.now()) / 864e5);
+  if (left <= 0) return <p><small>{t('The return period for this order ended on')} {fmt(end)}. <Link href="/returns">{t('Return policy')}</Link></small></p>;
+
+  async function send(e) {
+    e.preventDefault(); setBusy(true); setErr('');
+    const f = Object.fromEntries(new FormData(e.target));
+    try {
+      await api(`/api/orders/${order._id}/return`, 'POST', { kind: f.kind, reason: f.reason, details: f.details, items: picked });
+      setOpen(false); done(t('Your request was sent. We will message you soon.'));
+    } catch (e2) { setErr(e2.message); }
+    setBusy(false);
+  }
+  return (<div className="returnbox">
+    {!open && <><button className="ghost" onClick={() => setOpen(true)}>↩ {t('Return or exchange')}</button>
+      {' '}<small>{left} {t(left === 1 ? 'day left' : 'days left')} · <Link href="/returns">{t('Return policy')}</Link></small></>}
+    {open && <form onSubmit={send} className="note">
+      <h3>{t('Return or exchange')}</h3>
+      <div className="row">
+        <label className="opt"><input type="radio" name="kind" value="Return" defaultChecked /> {t('Return for refund')}</label>
+        <label className="opt"><input type="radio" name="kind" value="Exchange" /> {t('Exchange (other size)')}</label>
+      </div>
+      <p><b>{t('Which items?')}</b></p>
+      {order.items.map((i, n) => <label className="opt" key={n}>
+        <input type="checkbox" checked={picked.includes(n)} onChange={(e) => setPicked(e.target.checked ? [...picked, n] : picked.filter((x) => x !== n))} />{' '}
+        {i.name} ({i.size}{i.color ? `, ${i.color}` : ''}) x{i.qty}</label>)}
+      <select name="reason" required defaultValue=""><option value="" disabled>{t('Choose a reason')}</option>{reasons.map((x) => <option key={x} value={x}>{t(x)}</option>)}</select>
+      <textarea name="details" rows="3" maxLength="500" placeholder={t('Tell us more (for an exchange, write the size you need)')} style={{ width: '100%' }} />
+      <button className="primary" disabled={busy || !picked.length}>{busy ? t('Please wait...') : t('Send request')}</button>{' '}
+      <button type="button" className="ghost" onClick={() => setOpen(false)}>{t('Cancel')}</button>
+      {err && <p className="errmsg" role="alert">{err}</p>}
+    </form>}
+  </div>);
+}
+
 export default function Orders() {
   const { t } = useTranslation();
   const [orders, setOrders] = useState([]);
@@ -60,7 +124,7 @@ export default function Orders() {
   return (<>
     <h1>{t('My Orders')}</h1>{msg && <p className="okmsg" role="status">{msg}</p>}
     {orders.map((o) => <div className="card" key={o._id}>
-      <b>{t('Order')} {o._id.slice(-6)}</b>: {o.items.map((i) => `${i.name} x${i.qty}`).join(', ')}<br />
+      <b>{t('Order')} {o._id.slice(-6)}</b> <small>{fmt(o.createdAt)}</small>:  {o.items.map((i) => `${i.name} x${i.qty}`).join(', ')}<br />
       {t('Total')} PKR {o.total} ({t('delivery')} PKR {o.deliveryFee || 0}) | {t(METHODS[o.paymentMethod] || '')}{o.cardLast4 && <> ({o.cardBrand} •••• {o.cardLast4})</>} | {t('Payment')}: <span className={`pill ${String(o.paymentStatus).replace(/ /g, '-')}`}>{t(o.paymentStatus)}</span><br />
       {t('Deliver to')}: {o.name}, {o.address}, {o.city}
       {o.status === 'Cancelled' ? <p><b>{t('Cancelled')}</b></p> :
@@ -68,7 +132,8 @@ export default function Orders() {
       {o.trackingNumber && <p>{t('Courier')}: {o.courier} | {t('Tracking')}: <b>{o.trackingNumber}</b></p>}
       {o.status === 'Pending' && o.paymentMethod === 'card' && o.paymentStatus === 'Unpaid' && <PayNow order={o} done={(m) => { setMsg(m); load(); }} />}
       {o.status === 'Pending' && <button onClick={() => cancel(o._id)}>{t('Cancel order')}</button>}
+      <ReturnBox order={o} done={(m) => { setMsg(m); load(); }} />
     </div>)}
-    {!orders.length && !msg && <p>{t('No orders yet')}</p>}
+    {!orders.length && !msg && <div className="empty"><div className="emoji">📦</div><p>{t('No orders yet')}</p><Link className="btn" href="/">{t('Start shopping')}</Link></div>}
   </>);
 }

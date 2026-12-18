@@ -2,35 +2,31 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 
-const SEL = '.card, .section, .tiles a, .hero, .perks2, article, .stat';
-
-// Scroll progress bar, fade-in of cards while scrolling, and a soft fade when the page changes
+// Scroll progress bar and a soft fade when the page changes.
+// IMPORTANT: this file must never add classes or attributes to elements that React renders (cards, hero, tiles...).
+// Doing that before React finished hydrating them caused the "hydration failed / reveal-init" error.
+// The fade-in of cards is now done with plain CSS (see "Motion" in globals.css).
 export default function Motion() {
   const bar = useRef(null);
   const path = usePathname();
+  const first = useRef(true);
   useEffect(() => {
+    if (first.current) { first.current = false; return; } // nothing to animate on the very first render
     const main = document.querySelector('main');
     if (!main) return;
     main.classList.remove('page'); void main.offsetWidth; main.classList.add('page');
   }, [path]);
   useEffect(() => {
-    const onScroll = () => {
+    let raf = 0;
+    const draw = () => {
+      raf = 0;
       const h = document.documentElement, max = h.scrollHeight - h.clientHeight;
-      if (bar.current) bar.current.style.width = (max > 0 ? (100 * h.scrollTop) / max : 0) + '%';
+      if (bar.current) bar.current.style.transform = `scaleX(${max > 0 ? h.scrollTop / max : 0})`;
     };
-    onScroll();
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(draw); }; // at most once per frame
+    draw();
     window.addEventListener('scroll', onScroll, { passive: true });
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce || !('IntersectionObserver' in window)) return () => window.removeEventListener('scroll', onScroll);
-    const io = new IntersectionObserver((entries) => entries.forEach((e) => {
-      if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
-    }), { threshold: 0.06 });
-    const add = (el) => { if (el.dataset.rv) return; el.dataset.rv = '1'; el.classList.add('reveal-init'); io.observe(el); };
-    const scan = (root) => { if (root.matches?.(SEL)) add(root); root.querySelectorAll?.(SEL).forEach(add); };
-    scan(document.body);
-    const mo = new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach((n) => n.nodeType === 1 && scan(n))));
-    mo.observe(document.body, { childList: true, subtree: true });
-    return () => { window.removeEventListener('scroll', onScroll); io.disconnect(); mo.disconnect(); };
+    return () => { window.removeEventListener('scroll', onScroll); if (raf) cancelAnimationFrame(raf); };
   }, []);
   return <div className="progress" ref={bar} />;
 }

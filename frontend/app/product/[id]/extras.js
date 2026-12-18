@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
+import { opt } from '../../../lib/img';
 import { api } from '../../../lib/api';
 import { productPath } from '../../../lib/seo';
 
@@ -48,7 +49,7 @@ export function More({ product }) {
     <h2>{t('You may also like')}</h2>
     <div className="grid">{list.map((p) => (
       <Link className="card product" key={p._id} href={productPath(p)}>
-        {p.image ? <img loading="lazy" className="thumb" src={p.image} alt={p.name} /> : <div className="thumb">{p.name[0]}</div>}
+        {p.image ? <img loading="lazy" decoding="async" className="thumb" src={opt(p.image, 600)} alt={p.name} width="400" height="600" /> : <div className="thumb">{p.name[0]}</div>}
         <div className="info"><h3>{p.name}</h3><span className="price">PKR {p.price}</span></div>
       </Link>
     ))}</div>

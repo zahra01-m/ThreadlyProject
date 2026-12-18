@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { api, getCart, saveCart } from '../../../lib/api';
@@ -9,6 +10,8 @@ import { SizeGuide, More } from './extras';
 import { WishlistButton, Reviews } from './social';
 import Stars from '../../stars';
 import { useRatings } from '../../../lib/ratings';
+import { opt } from '../../../lib/img';
+import { usePolicy } from '../../../lib/policy';
 
 export default function ProductPage() {
   const { t } = useTranslation();
@@ -17,6 +20,7 @@ export default function ProductPage() {
   const [sel, setSel] = useState(0);
   const [msg, setMsg] = useState('');
   const rating = useRatings()[String(id).slice(-24)];
+  const { days } = usePolicy();
   useEffect(() => {
     api(`/api/products/${String(id).slice(-24)}`)
       .then((d) => { setP(d); setSel(Math.max(0, d.variants.findIndex((v) => v.stock > 0))); })
@@ -37,7 +41,7 @@ export default function ProductPage() {
   return (<>
     <div className="detail">
       <div className="gallery">
-        {p.image ? <img className="thumb" src={p.image} alt={p.name} /> : <div className="thumb">{p.name[0]}</div>}
+        {p.image ? <img className="thumb" src={opt(p.image, 900)} alt={p.name} decoding="async" fetchPriority="high" /> : <div className="thumb">{p.name[0]}</div>}
       </div>
       <div className="buy">
         <small>{t(p.categories?.[0] || '')}</small>
@@ -56,7 +60,8 @@ export default function ProductPage() {
           <WishlistButton product={p} />
         </div>
         <p>{msg}</p>
-        <div className="perks2"><span>✓ {t('Cash on delivery')}</span><span>✓ {t('Delivery in 2-7 days')}</span><span>✓ {t('Track every order')}</span></div>
+        <div className="perks2"><span>✓ {t('Cash on delivery')}</span><span>✓ {t('Delivery in 2-7 days')}</span><span>✓ {t('Track every order')}</span>
+          <span>✓ <Link href="/returns">{days}-{t('day easy returns')}</Link></span></div>
       </div>
     </div>
     <SizeGuide product={p} />

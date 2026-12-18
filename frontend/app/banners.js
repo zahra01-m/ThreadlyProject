@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../lib/api';
+import { opt } from '../lib/img';
 
 export default function Banners() {
   const [list, setList] = useState([]);
@@ -14,6 +15,8 @@ export default function Banners() {
   }, [list]);
   const b = list[n];
   if (!b) return null;
-  const img = <img src={b.image} alt={b.title || 'Banner'} style={{ width: '100%', borderRadius: 24, display: 'block' }} />;
-  return <div style={{ marginBottom: 24 }}>{b.link ? <Link href={b.link}>{img}</Link> : img}</div>;
+  const img = <img key={b.image} className="banner-img" src={opt(b.image, 1400)} alt={b.title || 'Banner'} decoding="async" fetchPriority="high" />;
+  return <div className="banner">{b.link ? <Link href={b.link}>{img}</Link> : img}
+    {list.length > 1 && <div className="dots">{list.map((x, i) => <button key={x._id || i} aria-label={`Banner ${i + 1}`} className={i === n ? 'on' : ''} onClick={() => setN(i)} />)}</div>}
+  </div>;
 }

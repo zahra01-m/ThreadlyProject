@@ -90,9 +90,9 @@ export default function Cart() {
             <option value="">{t('Choose your city')}</option>{cfg.cities.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
           </select>
           <input placeholder={t('Coupon code')} value={coupon} onChange={change(setCoupon)} />
-          <label><input type="checkbox" checked={usePoints} onChange={change(setUsePoints)} /> {t('Use my points')}</label>
-          <button onClick={check}>{t('Check total')}</button>
-          <small>{t('Free delivery on goods of PKR {{n}} or more.', { n: cfg.freeFrom })}</small>
+          <label className="check"><input type="checkbox" checked={usePoints} onChange={change(setUsePoints)} /> <span>{t('Use my points')}</span></label>
+          <button className="checkbtn" onClick={check}>{t('Check total')}</button>
+          <small className="freenote">{t('Free delivery on goods of PKR {{n}} or more.', { n: cfg.freeFrom })}</small>
           {quote && <div className="rise">
             <p>{t('Discount')}: PKR {quote.discount} | {t('Delivery')}: PKR {quote.fee} ({t(quote.days)})<br />
               <b className="total">{t('Total')}: PKR {quote.total}</b><br /><small>{t('Your points')}: {quote.points}</small></p>

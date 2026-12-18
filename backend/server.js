@@ -15,6 +15,7 @@ import { reviews } from './reviews.js';
 import { adminTools } from './admin.js';
 import { marketing } from './marketing.js';
 import { blog } from './blog.js';
+import { returns } from './returns.js';
 import { accounts, createUser } from './accounts.js';
 import { chartFor } from './sizecharts.js';
 import { sendWelcome } from './mail.js';
@@ -78,8 +79,16 @@ app.get('/api/products', async (req, res) => {
   if (q) filter.name = { $regex: String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
   if (size) filter.variants = { $elemMatch: { size: String(size), stock: { $gt: 0 } } };
   if (Number(max) > 0) filter.price = { $lte: Number(max) };
-  const order = sort === 'low' ? { price: 1 } : sort === 'high' ? { price: -1 } : { createdAt: -1 };
-  res.json(await Product.find(filter).sort(order));
+  const order = sort === 'low' ? { price: 1, _id: 1 } : sort === 'high' ? { price: -1, _id: 1 } : { createdAt: -1, _id: 1 };
+  // The shop asks for pages (?limit=24&skip=0) with only the fields a product card needs: much faster than sending all products.
+  // Admin pages and the sitemap send no limit and still get everything.
+  const limit = Math.min(Math.max(parseInt(req.query.limit) || 0, 0), 100);
+  let cursor = Product.find(filter).sort(order);
+  if (limit) {
+    cursor = cursor.select('name price image categories').skip(Math.max(parseInt(req.query.skip) || 0, 0)).limit(limit);
+    res.set('Cache-Control', 'public, max-age=20');
+  }
+  res.json(await cursor.lean());
 });
 app.get('/api/products/:id', async (req, res) => {
   const p = mongoose.isValidObjectId(req.params.id) && await Product.findById(req.params.id);
@@ -112,6 +121,7 @@ reviews(app, { auth, admin, fail });
 adminTools(app, { auth, admin, fail });
 marketing(app, { auth, admin, fail });
 blog(app, { auth, admin, fail });
+returns(app, { auth, admin, fail });
 accounts(app, { auth, fail });
 
 // Any unexpected error becomes a clean JSON message (never a stack trace)

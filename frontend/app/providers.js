@@ -9,7 +9,15 @@ export default function Providers({ children }) {
       const r = new URLSearchParams(window.location.search).get('ref');
       if (r) localStorage.setItem('ref', r.slice(0, 20));
     } catch {}
+    const urduFont = () => {
+      if (document.getElementById('ur-font')) return;
+      const l = document.createElement('link');
+      l.id = 'ur-font'; l.rel = 'stylesheet';
+      l.href = 'https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;700&display=swap';
+      document.head.appendChild(l);
+    };
     const apply = (lang) => {
+      if (lang === 'ur') urduFont();
       document.documentElement.lang = lang;
       document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr';
       try { localStorage.setItem('lang', lang); } catch {}

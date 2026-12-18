@@ -5,10 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api';
 import { productPath } from '../lib/seo';
 import { toast } from '../lib/toast';
+import { opt } from '../lib/img';
 import { useRatings } from '../lib/ratings';
 import Stars from './stars';
 
-export default function ProductCard({ p, saved = false, onUnsave }) {
+export default function ProductCard({ p, saved = false, onUnsave, priority = false }) {
   const { t } = useTranslation();
   const [on, setOn] = useState(saved);
   const c = p.categories || [];
@@ -27,7 +28,10 @@ export default function ProductCard({ p, saved = false, onUnsave }) {
       <Link href={productPath(p)}>
         <div className="imgwrap">
           {badge && <span className="badge">{t(badge)}</span>}
-          {p.image ? <img loading="lazy" className="thumb" src={p.image} alt={p.name} /> : <div className="thumb">{p.name[0]}</div>}
+          {p.image
+            ? <img className="thumb" src={opt(p.image, 600)} alt={p.name} width="400" height="600" decoding="async"
+                loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : 'auto'} />
+            : <div className="thumb">{p.name[0]}</div>}
         </div>
         <div className="info"><small>{t(c[0] || '')}</small><h3>{p.name}</h3><span className="price">PKR {p.price}</span>
           {rating && <div className="card-rating"><Stars value={rating.avg} size=".9rem" /> <small>{rating.avg} ({rating.count})</small></div>}</div>

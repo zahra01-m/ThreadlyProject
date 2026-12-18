@@ -4,7 +4,8 @@
   "scripts": {
     "dev": "node --watch server.js",
     "start": "node server.js",
-    "seed": "node seed.js"
+    "seed": "node seed.js",
+    "seed-posts": "node seed-posts.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.0",
