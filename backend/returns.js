@@ -19,6 +19,13 @@ const DAY = 864e5;
 const deliveredOn = (o) => new Date(o.deliveredAt || o.updatedAt); // older orders have no deliveredAt
 const windowEnds = (o) => new Date(+deliveredOn(o) + RETURN_DAYS * DAY);
 
+// What to tell the customer was refunded: the whole order total when every item came back, otherwise just the returned items
+const refundAmount = (o) => {
+  const picked = o.returnReq.items || [];
+  if (picked.length >= o.items.length) return o.total;
+  return picked.reduce((t, n) => t + (o.items[n] ? o.items[n].price * o.items[n].qty : 0), 0);
+};
+
 const restockItems = async (o) => {
   for (const n of o.returnReq.items || []) {
     const i = o.items[n];
@@ -79,7 +86,7 @@ export function returns(app, { auth, admin, fail }) {
         Approved: `your ${o.returnReq.kind.toLowerCase()} request for order ${ref} is approved. Please pack the item(s) unworn with tags and hand them to our courier.`,
         Rejected: `we are sorry, your ${o.returnReq.kind.toLowerCase()} request for order ${ref} could not be approved.${note ? ' Note: ' + note : ''}`,
         Received: `we received your parcel for order ${ref}. We are checking it now.`,
-        Refunded: `your refund for order ${ref} (PKR ${o.total}) has been sent. It can take up to ${REFUND_DAYS} working days to reach you.`,
+        Refunded: `your refund for order ${ref} (PKR ${refundAmount(o)}) has been sent. It can take up to ${REFUND_DAYS} working days to reach you.`,
         Exchanged: `your exchange for order ${ref} is on its way.`,
       }[to];
       notifyText(order, `Update on your ${o.returnReq.kind.toLowerCase()} request`, say);
