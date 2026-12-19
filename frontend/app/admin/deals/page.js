@@ -24,7 +24,7 @@ export default function Deals() {
   }
   const remove = (path) => api(path, 'DELETE').then(load).catch((e) => setMsg(e.message));
   const coupon = (f) => ({ code: f.get('code'), percent: Number(f.get('percent')),
-    firstOrderOnly: f.get('first') === 'on', expiresAt: new Date(f.get('expiresAt')).toISOString() });
+    firstOrderOnly: f.get('first') === 'on', maxUses: f.get('maxUses') || undefined, perUser: f.get('perUser') || undefined, expiresAt: new Date(f.get('expiresAt')).toISOString() });
   const sale = (f) => ({ products: picked, percent: Number(f.get('percent')),
     startAt: new Date(f.get('startAt')).toISOString(), endAt: new Date(f.get('endAt')).toISOString() });
   const found = q ? products.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())).slice(0, 12) : [];
@@ -37,9 +37,11 @@ export default function Deals() {
       <input name="code" placeholder="Code e.g. WELCOME10" required />{' '}
       <input name="percent" type="number" min="1" max="90" placeholder="% off" required />{' '}
       <label>Expires <input name="expiresAt" type="datetime-local" required /></label>{' '}
+      <input name="maxUses" type="number" min="1" placeholder="Max uses (all)" />{' '}
+      <input name="perUser" type="number" min="1" placeholder="Per customer" />{' '}
       <label><input name="first" type="checkbox" /> First order only</label>{' '}<button>Create coupon</button>
     </form>
-    {coupons.map((c) => <div className="card" key={c._id}><b>{c.code}</b> {c.percent}% off {c.firstOrderOnly && '(first order)'} until {when(c.expiresAt)}{' '}
+    {coupons.map((c) => <div className="card" key={c._id}><b>{c.code}</b> {c.percent}% off {c.firstOrderOnly && '(first order)'} · used {c.usedCount || 0}{c.maxUses ? ` of ${c.maxUses}` : ''}{c.perUser ? ` · ${c.perUser} per customer` : ''} · until {when(c.expiresAt)}{' '}
       <button onClick={() => remove(`/api/coupons/${c._id}`)}>Delete</button></div>)}
     <h2>Flash sales</h2>
     <form onSubmit={(e) => submit(e, '/api/sales', sale)}>

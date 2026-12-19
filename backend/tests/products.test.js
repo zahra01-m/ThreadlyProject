@@ -54,10 +54,56 @@ test('only admin can create / edit / delete products', async () => {
   const id = made.body._id;
   const edit = await request(app).put(`/api/products/${id}`).set(admin.h).send({ price: 1200 });
   assert.equal(edit.body.price, 1200);
-  assert.equal((await request(app).put(`/api/products/${id}`).set(admin.h).send({ price: -5 })).status >= 400, true); // negative price rejected
+  assert.equal((await request(app).put(`/api/products/${id}`).set(admin.h).send({ price: -5 })).status, 400); // negative price rejected
   assert.equal((await request(app).delete(`/api/products/${id}`).set(cust.h)).status, 403);
   assert.equal((await request(app).delete(`/api/products/${id}`).set(admin.h)).status, 200);
   assert.equal((await request(app).get(`/api/products/${id}`)).status, 404);
+});
+
+test('product input is cleaned: unknown fields ignored, bad values refused with a clear message', async () => {
+  const post = (body) => request(app).post('/api/products').set(admin.h).send(body);
+  const ok = await post({ name: '  Clean Kurti  ', price: '1999.4', categories: ['Kurtis', 'Kurtis', ' '], image: '/products/x.jpg', role: 'admin', hacked: true, _id: '64b64b64b64b64b64b64b64b',
+    variants: [{ size: ' M ', color: '', stock: 3, extra: 1 }] });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.body.name, 'Clean Kurti'); assert.equal(ok.body.price, 1999);
+  assert.deepEqual(ok.body.categories, ['Kurtis']);                          // duplicates and blanks removed
+  assert.equal(ok.body.hacked, undefined); assert.notEqual(ok.body._id, '64b64b64b64b64b64b64b64b');
+  assert.equal(ok.body.variants[0].size, 'M'); assert.equal(ok.body.variants[0].color, 'As shown');
+  for (const bad of [{ price: 10 }, { name: 'x' }, { name: 'x', price: -1 }, { name: 'x', price: 'abc' }, { name: 'x'.repeat(121), price: 1 },
+    { name: 'x', price: 1, image: 'javascript:alert(1)' }, { name: 'x', price: 1, categories: 'Kurtis' },
+    { name: 'x', price: 1, variants: [{ size: 'M', stock: -2 }] }, { name: 'x', price: 1, variants: [{ size: 'M', stock: 1.5 }] }, { name: 'x', price: 1, variants: [{ size: '', stock: 1 }] }]) {
+    const r = await post(bad);
+    assert.equal(r.status, 400, JSON.stringify(bad)); assert.equal(typeof r.body.error, 'string');
+  }
+});
+
+test('product edit: partial update keeps the other fields; bad / unknown ids are handled', async () => {
+  const x = await makeProduct({ name: 'Editable', price: 1000 });
+  const stock = await request(app).put(`/api/products/${x._id}`).set(admin.h).send({ variants: [{ size: 'M', color: 'Black', stock: 9 }] });
+  assert.equal(stock.status, 200); assert.equal(stock.body.name, 'Editable'); assert.equal(stock.body.price, 1000); assert.equal(stock.body.variants[0].stock, 9);
+  assert.equal((await request(app).put(`/api/products/${x._id}`).set(admin.h).send({ price: -5 })).status, 400);
+  assert.equal((await request(app).put(`/api/products/${x._id}`).set(admin.h).send({ name: '' })).status, 400);
+  assert.equal((await request(app).put('/api/products/nope').set(admin.h).send({ price: 5 })).status, 404);
+  assert.equal((await request(app).put('/api/products/64b64b64b64b64b64b64b64b').set(admin.h).send({ price: 5 })).status, 404);
+  assert.equal((await request(app).delete('/api/products/nope').set(admin.h)).status, 404);
+});
+
+test('security headers (helmet) are on and the server does not announce Express', async () => {
+  const r = await request(app).get('/api/health');
+  assert.equal(r.headers['x-powered-by'], undefined);
+  assert.equal(r.headers['x-frame-options'], 'DENY');
+  assert.ok(r.headers['strict-transport-security']);
+  assert.equal(r.headers['x-content-type-options'], 'nosniff');
+});
+
+test('general rate limit: too many requests in a minute get 429', async () => {
+  process.env.RATE_LIMIT = '1';
+  try {
+    const first = await request(app).get('/api/config');
+    const second = await request(app).get('/api/config');
+    assert.ok([first.status, second.status].includes(429), 'one of the two must be blocked');
+    assert.match(second.body.error, /Too many requests/);
+  } finally { process.env.RATE_LIMIT = '100000'; }
 });
 
 test('image upload signature is admin-only and signed', async () => {

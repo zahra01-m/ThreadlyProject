@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 export default {
   poweredByHeader: false,
+  images: { formats: ['image/webp'], minimumCacheTTL: 604800, qualities: [70, 75] }, // /public pictures are resized and sent as webp
   async headers() {
     return [
       // product and logo pictures rarely change: let the browser keep them for a week (faster repeat visits)

@@ -27,3 +27,13 @@ export async function sendWelcome(user) {
     await sendEmail(user.email, 'Welcome to Threadly', page(text, user.name, { type: 'user', id: user._id }));
   } catch (e) { console.error(e.message); }
 }
+
+export const clientUrl = () => String(process.env.CLIENT_URL || 'http://localhost:3000').split(',')[0].trim();
+
+// Account emails (password reset, verification): one button, no unsubscribe link because the customer asked for them
+export async function sendAction(to, subject, text, label, link) {
+  const html = `<div style="font-family:Arial,sans-serif;max-width:560px"><p>${esc(text)}</p>`
+    + `<p><a href="${esc(link)}" style="background:#111;color:#fff;padding:12px 22px;border-radius:24px;text-decoration:none;display:inline-block">${esc(label)}</a></p>`
+    + `<p style="font-size:12px;color:#777">If the button does not work, copy this link:<br>${esc(link)}</p></div>`;
+  await sendEmail(to, subject, html);
+}

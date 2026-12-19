@@ -1,5 +1,6 @@
 // Checkout: quote, delivery fee, coupons, flash sale, points, stock, COD / wallet / card, cancel, admin status, loyalty + referral points
 import { test, before, after, beforeEach } from 'node:test';
+import { rewardReferral } from '../accounts.js';
 import { assert, request, app, connect, disconnect, makeUser, makeAdmin, makeProduct, stockOf, line, orderBody, placeOrder, deliver, models } from './helpers.js';
 
 const { Coupon, Sale, User, Order } = models;
@@ -240,6 +241,7 @@ test('referral reward: friend and new customer both get points once, after a big
   const code = (await request(app).get('/api/me').set(friend.h)).body.referralCode;
   const s = await request(app).post('/api/signup').send({ name: 'Newbie', email: `newbie${Date.now()}@test.com`, password: 'password123', ref: code });
   const newbie = { id: (await User.findOne({ name: 'Newbie' })).id, h: { Authorization: `Bearer ${s.body.token}` } };
+  await User.updateOne({ _id: newbie.id }, { emailVerified: true });   // rewards need a verified email
   const o = await placeOrder(newbie, p);                    // 2250 >= minimum 1000
   await deliver(admin, o._id);
   assert.equal((await User.findById(friend.id)).points, 100);
@@ -264,4 +266,87 @@ test('sales and coupons: admin creates them, bad input is refused, admin can lis
   assert.equal((await request(app).post('/api/coupons').set(admin.h).send({ code: 'EID20', percent: 5, expiresAt: '2031-01-01' })).status, 400); // duplicate
   assert.equal((await request(app).get('/api/coupons').set(admin.h)).body.length, 1);
   assert.equal((await request(app).delete(`/api/coupons/${c.body._id}`).set(admin.h)).status, 200);
+});
+
+test('referral reward waits for a verified email, then is given once', async () => {
+  const friend = await makeUser({ name: 'Inviter' });
+  const code = (await request(app).get('/api/me').set(friend.h)).body.referralCode;
+  const s = await request(app).post('/api/signup').send({ name: 'Unverified', email: `unv${Date.now()}@test.com`, password: 'password123', ref: code });
+  const u = await User.findOne({ name: 'Unverified' });
+  const newbie = { id: u.id, h: { Authorization: `Bearer ${s.body.token}` } };
+  const o = await placeOrder(newbie, p); await deliver(admin, o._id);
+  assert.equal((await User.findById(friend.id)).points, 0);              // not verified yet: no reward
+  await User.updateOne({ _id: u.id }, { emailVerified: true });
+  assert.equal(await rewardReferral(u.id), true);                        // verifying later gives the reward
+  assert.equal((await User.findById(friend.id)).points, 100);
+  assert.equal(await rewardReferral(u.id), false);                       // but only once
+  assert.equal((await User.findById(friend.id)).points, 100);
+});
+
+test('coupon limits: total uses, per customer, cancelled order gives the use back', async () => {
+  const soon = new Date(Date.now() + 864e5);
+  await Coupon.create({ code: 'ONLY2', percent: 10, expiresAt: soon, maxUses: 2 });
+  await Coupon.create({ code: 'ONCE', percent: 10, expiresAt: soon, perUser: 1 });
+  const other = await makeUser(), third = await makeUser();
+  const o1 = await placeOrder(cust, p, { coupon: 'only2' });
+  assert.equal((await Order.findById(o1._id)).coupon, 'ONLY2');
+  assert.equal((await Coupon.findOne({ code: 'ONLY2' })).usedCount, 1);
+  await placeOrder(other, p, { coupon: 'ONLY2' });
+  assert.equal((await Coupon.findOne({ code: 'ONLY2' })).usedCount, 2);
+  const full = await quote({ items: [line(p)], city: 'Lahore', coupon: 'ONLY2' }, third);
+  assert.equal(full.status, 400); assert.match(full.body.error, /fully used/);
+  const blocked = await request(app).post('/api/orders').set(third.h).send(orderBody(p, { coupon: 'ONLY2' }));
+  assert.equal(blocked.status, 400);
+  assert.equal(await stockOf(p._id), 3);                                         // nothing was taken for the refused order
+  await request(app).post(`/api/orders/${o1._id}/cancel`).set(cust.h);           // cancelling frees one use
+  assert.equal((await Coupon.findOne({ code: 'ONLY2' })).usedCount, 1);
+  assert.equal((await request(app).post('/api/orders').set(third.h).send(orderBody(p, { coupon: 'ONLY2' }))).status, 201);
+
+  assert.equal((await quote({ items: [line(p)], city: 'Lahore', coupon: 'ONCE' })).status, 200);
+  await placeOrder(cust, p, { coupon: 'ONCE' });
+  const again = await quote({ items: [line(p)], city: 'Lahore', coupon: 'ONCE' });
+  assert.equal(again.status, 400); assert.match(again.body.error, /already used/);
+  assert.equal((await quote({ items: [line(p)], city: 'Lahore', coupon: 'ONCE' }, other)).status, 200); // others can still use it
+});
+
+test('coupon: last use cannot be taken twice at the same moment', async () => {
+  await Coupon.create({ code: 'LASTONE', percent: 10, expiresAt: new Date(Date.now() + 864e5), maxUses: 1 });
+  const a = await makeUser(), b = await makeUser();
+  const [r1, r2] = await Promise.all([a, b].map((u) => request(app).post('/api/orders').set(u.h).send(orderBody(p, { coupon: 'LASTONE' }))));
+  assert.deepEqual([r1.status, r2.status].sort(), [201, 400]);
+  assert.equal((await Coupon.findOne({ code: 'LASTONE' })).usedCount, 1);
+  assert.equal(await stockOf(p._id), 4);                                         // the refused order gave its stock back
+});
+
+test('admin creates a coupon with limits; other fields cannot be set (usedCount)', async () => {
+  const r = await request(app).post('/api/coupons').set(admin.h).send({ code: 'lim5', percent: 15, expiresAt: '2031-01-01', maxUses: '5', perUser: '', usedCount: 99 });
+  assert.equal(r.status, 201);
+  assert.equal(r.body.maxUses, 5); assert.equal(r.body.perUser, undefined); assert.equal(r.body.usedCount, 0);
+  assert.equal((await request(app).post('/api/coupons').set(admin.h).send({ code: 'bad0', percent: 15, expiresAt: '2031-01-01', maxUses: 0 })).status, 400);
+});
+
+test('order lists come in pages (admin 50 by default, ?limit, ?skip, ?status)', async () => {
+  const many = await makeUser();
+  await Order.insertMany(Array.from({ length: 60 }, (_, n) => ({ user: many.id, items: [], total: n, status: n % 2 ? 'Delivered' : 'Pending', createdAt: new Date(Date.now() - n * 1000) })));
+  const get = (qs, u = admin) => request(app).get('/api/orders' + qs).set(u.h);
+  assert.equal((await get('')).body.length, 50);
+  assert.equal((await get('?limit=10')).body.length, 10);
+  assert.equal((await get('?limit=500')).body.length, 60);                       // capped at 200, there are only 60
+  const page2 = (await get('?limit=50&skip=50')).body;
+  assert.equal(page2.length, 10);
+  assert.equal((await get('?limit=10')).body[0].total, 0);                       // newest first
+  assert.ok((await get('?status=Delivered&limit=100')).body.every((o) => o.status === 'Delivered'));
+  assert.equal((await get('?status=Delivered&limit=100')).body.length, 30);
+  const mine = await request(app).get('/api/orders/mine?limit=5&skip=5').set(many.h);
+  assert.equal(mine.body.length, 5);
+  assert.equal((await request(app).get('/api/orders/mine').set(many.h)).body.length, 60);
+});
+
+test('database indexes exist for the busy lookups', async () => {
+  const names = async (M) => (await M.collection.indexes()).map((i) => i.name);
+  assert.ok((await names(Order)).includes('user_1_createdAt_-1'));
+  assert.ok((await names(Order)).includes('status_1_createdAt_-1'));
+  assert.ok((await names(models.Review)).includes('product_1_createdAt_-1'));
+  assert.ok((await names(models.Product)).includes('categories_1_createdAt_-1'));
+  assert.ok((await names(models.Post)).includes('published_1_createdAt_-1'));
 });

@@ -15,7 +15,7 @@ Object.assign(process.env, {
   STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', GEMINI_API_KEY: '', GOOGLE_CLIENT_ID: '',
   CLOUDINARY_CLOUD_NAME: 'testcloud', CLOUDINARY_API_KEY: 'k', CLOUDINARY_API_SECRET: 's',
   JAZZCASH_NUMBER: '', EASYPAISA_NUMBER: '', BANK_DETAILS: '', CARD_DEMO: '', AUTO_ABANDONED: '',
-  REFERRAL_POINTS: '100', REFERRAL_MIN_ORDER: '1000', RETURN_DAYS: '7', REFUND_DAYS: '7',
+  RATE_LIMIT: '100000', REFERRAL_POINTS: '100', REFERRAL_MIN_ORDER: '1000', RETURN_DAYS: '7', REFUND_DAYS: '7',
 });
 // No real internet inside tests: any accidental outside call fails loudly instead of sending something.
 globalThis.fetch = async (url) => { throw new Error(`Network blocked in tests: ${String(url).slice(0, 60)}`); };

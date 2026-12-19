@@ -28,11 +28,13 @@ function Row({ o, done }) {
 export default function Admin() {
   const [orders, setOrders] = useState([]);
   const [msg, setMsg] = useState('');
-  const load = () => api('/api/orders').then((l) => setOrders(Array.isArray(l) ? l.filter((x) => x && x._id) : [])).catch((e) => setMsg(e.message));
+  const [count, setCount] = useState(50); // orders come in pages of 50, newest first
+  const load = (n = count) => api(`/api/orders?limit=${n}`).then((l) => setOrders(Array.isArray(l) ? l.filter((x) => x && x._id) : [])).catch((e) => setMsg(e.message));
   useEffect(() => { load(); }, []);
   return (<>
     <h1>Admin: Orders</h1>
     <p>{msg}</p>
     {orders.map((o) => <Row key={o._id + o.status + o.paymentStatus} o={o} done={(m) => { setMsg(m); load(); }} />)}
+    {orders.length >= count && <p><button onClick={() => { const n = count + 50; setCount(n); load(n); }}>Load more orders</button></p>}
   </>);
 }

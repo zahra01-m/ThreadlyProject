@@ -36,6 +36,13 @@ export default function Account() {
       <button className="ghost" onClick={() => { logout(); router.push('/'); }}>{t('Logout')}</button>
     </section>
 
+    {me.emailVerified === false && (
+      <div className="card" role="status" style={{ marginBottom: 16 }}>
+        <b>{t('Please verify your email')}</b>
+        <p style={{ margin: '4px 0 8px' }}>{t('We sent a link to {{email}}. Verifying is needed to receive referral rewards.', { email: me.email })}</p>
+        <button onClick={() => api('/api/resend-verification', 'POST').then(() => toast(t('Email sent'))).catch((e) => toast(e.message))}>{t('Send the email again')}</button>
+      </div>)}
+
     <div className="acc-stats">
       <div className="card stat"><div className="ico">⭐</div><div><small>{t('Points')}</small><br /><b>{me.points}</b> <small>(= PKR {me.points})</small></div></div>
       <div className="card stat"><div className="ico">📦</div><div><small>{t('Orders')}</small><br /><b>{orders.length}</b> <small>{delivered} {t('delivered')}</small></div></div>

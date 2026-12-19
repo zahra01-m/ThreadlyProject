@@ -1,4 +1,5 @@
 'use client';
+import Pic from '../../pic';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -10,7 +11,6 @@ import { SizeGuide, More } from './extras';
 import { WishlistButton, Reviews } from './social';
 import Stars from '../../stars';
 import { useRatings } from '../../../lib/ratings';
-import { opt } from '../../../lib/img';
 import { usePolicy } from '../../../lib/policy';
 
 export default function ProductPage() {
@@ -41,7 +41,7 @@ export default function ProductPage() {
   return (<>
     <div className="detail">
       <div className="gallery">
-        {p.image ? <img className="thumb" src={opt(p.image, 900)} alt={p.name} decoding="async" fetchPriority="high" /> : <div className="thumb">{p.name[0]}</div>}
+        {p.image ? <Pic className="thumb" src={p.image} alt={p.name} width={900} height={1350} eager sizes="(max-width: 900px) 100vw, 600px" quality={75} cloudWidth={900} /> : <div className="thumb">{p.name[0]}</div>}
       </div>
       <div className="buy">
         <small>{t(p.categories?.[0] || '')}</small>
