@@ -131,5 +131,9 @@ app.use((err, req, res, next) => {
   fail(res, err.status || 500, err.status && err.status < 500 ? err.message : 'Something went wrong. Please try again.');
 });
 
-await mongoose.connect(process.env.MONGODB_URI);
-app.listen(process.env.PORT || 5000, () => console.log('API running'));
+export default app; // the tests import the app without starting the server
+
+if (process.env.NODE_ENV !== 'test') {
+  await mongoose.connect(process.env.MONGODB_URI);
+  app.listen(process.env.PORT || 5000, () => console.log('API running'));
+}
