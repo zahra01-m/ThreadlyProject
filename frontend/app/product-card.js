@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api';
 import { productPath } from '../lib/seo';
 import { toast } from '../lib/toast';
-import { opt } from '../lib/img';
+import Pic from './pic';
 import { useRatings } from '../lib/ratings';
 import Stars from './stars';
 
@@ -29,8 +29,7 @@ export default function ProductCard({ p, saved = false, onUnsave, priority = fal
         <div className="imgwrap">
           {badge && <span className="badge">{t(badge)}</span>}
           {p.image
-            ? <img className="thumb" src={opt(p.image, 600)} alt={p.name} width="400" height="600" decoding="async"
-                loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : 'auto'} />
+            ? <Pic className="thumb" src={p.image} alt={p.name} width={400} height={600} eager={priority} cloudWidth={600} />
             : <div className="thumb">{p.name[0]}</div>}
         </div>
         <div className="info"><small>{t(c[0] || '')}</small><h3>{p.name}</h3><span className="price">PKR {p.price}</span>

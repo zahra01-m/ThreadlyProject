@@ -1,4 +1,10 @@
-import './globals.css';
+import '@fontsource/playfair-display/latin-600.css';
+import '@fontsource/playfair-display/latin-800.css';
+import '@fontsource/playfair-display/latin-600-italic.css';
+import '@fontsource/dm-sans/latin-400.css';
+import '@fontsource/dm-sans/latin-500.css';
+import '@fontsource/dm-sans/latin-700.css';
+import './globals.css'; // fonts are served from our own site (no Google call), see fontsource
 import SaleBanner from './sale-banner';
 import Menu from './menu';
 import Providers from './providers';
@@ -16,11 +22,6 @@ export const metadata = {
 export default function Layout({ children }) {
   return (
     <html lang="en">
-    <head>
-      <link rel="preconnect" href="https://fonts.googleapis.com" />
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,800;1,600&family=DM+Sans:wght@400;500;700&display=swap" />
-    </head>
     <body><Providers>
       <Announce />
       <header><Nav /><Menu /></header>

@@ -14,7 +14,7 @@ const orders = [
   order({ _id: 'b'.repeat(18) + '123456', status: 'Delivered', updatedAt: new Date().toISOString(), deliveredAt: new Date(Date.now() - 2 * 864e5).toISOString() }),
   order({ _id: 'c'.repeat(18) + '654321', status: 'Pending', paymentStatus: 'Unpaid' }),
 ];
-const state = { logins: [] };
+const state = { logins: [], orders: [], coupons: [] };
 
 export function startMock(port = 5055) {
   const server = http.createServer((req, res) => {
@@ -28,6 +28,30 @@ export function startMock(port = 5055) {
       const body = raw ? JSON.parse(raw) : {};
       const p = u.pathname;
       if (p === '/__logins') return send(state.logins);
+      if (p === '/__orders') return send(state.orders);
+      if (p === '/api/coupons' && req.method === 'POST') { const c = { _id: 'k' + state.coupons.length, usedCount: 0, ...body }; state.coupons.push(c); return send(c, 201); }
+      if (p === '/api/coupons' && req.method === 'GET' && req.headers.authorization) return send(state.coupons);
+      if (p === '/api/cart') return send({ ok: true });
+      if (p === '/api/orders/quote' && req.method === 'POST') {
+        const city = { Lahore: { fee: 250, days: '2-4 days' }, 'Other city': { fee: 450, days: '4-7 days' } }[body.city];
+        if (!Array.isArray(body.items) || !body.items.length) return send({ error: 'Cart is empty' }, 400);
+        if (!city) return send({ error: 'Choose your city' }, 400);
+        const subtotal = body.items.reduce((t, i) => t + i.price * i.qty, 0);
+        let goods = subtotal;
+        if (body.coupon) { if (String(body.coupon).toUpperCase() !== 'SAVE10') return send({ error: 'Coupon is invalid or expired' }, 400); goods = Math.round(subtotal * 0.9); }
+        const fee = goods >= 5000 ? 0 : city.fee;
+        return send({ lines: body.items, subtotal, discount: subtotal - goods, pointsUsed: 0, fee, days: city.days, total: goods + fee, points: 240 });
+      }
+      if (p === '/api/orders' && req.method === 'POST') {
+        if (!/^(\+92|0)3\d{9}$/.test(String(body.phone || '').replace(/[\s-]/g, ''))) return send({ error: 'Enter a valid mobile number, e.g. 03001234567' }, 400);
+        const o = { _id: 'd'.repeat(18) + String(100000 + state.orders.length), total: body.items.reduce((t, i) => t + i.price * i.qty, 0), needsCard: body.paymentMethod === 'card', ...body };
+        state.orders.push(o);
+        return send(o, 201);
+      }
+      if (/^\/api\/orders\/[^/]+\/pay-card$/.test(p) && req.method === 'POST') {
+        if (String(body.number).replace(/\s/g, '') === '4000000000000002') return send({ error: 'Your card was declined (test card). Try 4242 4242 4242 4242.' }, 400);
+        return send({ paid: true, brand: 'Visa', last4: String(body.number).replace(/\s/g, '').slice(-4) });
+      }
       if (p === '/api/login' && req.method === 'POST') {
         state.logins.push(body.email);
         if (body.email === 'zahra@example.com' && body.password === 'password123') {
@@ -36,6 +60,9 @@ export function startMock(port = 5055) {
         }
         return send({ error: 'Wrong email or password' }, 401);
       }
+      if (p === '/api/forgot' && req.method === 'POST') return /@/.test(body.email || '') ? send({ ok: true }) : send({ error: 'Enter a valid email' }, 400);
+      if (p === '/api/reset' && req.method === 'POST') return body.token === 'good-token' && String(body.password).length >= 8 ? send({ ok: true }) : send({ error: 'This link is not valid or has expired' }, 400);
+      if (p === '/api/resend-verification' && req.method === 'POST') return send({ ok: true });
       if (p === '/api/products') return send(prods);
       if (p.startsWith('/api/products/') && p.endsWith('/reviews')) return send([]);
       if (p.startsWith('/api/products/') && p.endsWith('/recommendations')) return send([]);
@@ -44,7 +71,7 @@ export function startMock(port = 5055) {
       if (p === '/api/sale') return send(null);
       if (p === '/api/banners') return send([]);
       if (p === '/api/config') return send({ cities: [{ name: 'Lahore', fee: 250, days: '2-4 days' }, { name: 'Other city', fee: 450, days: '4-7 days' }], freeFrom: 5000, methods: ['cod', 'card'], wallet: {}, cardMode: 'demo', holdMinutes: 60 });
-      if (p === '/api/me') return send({ name: 'Zahra Mushtaq', email: 'zahra@example.com', points: 240, referralCode: 'THAB7K2', referred: 3, rewarded: 1, reward: 100, minOrder: 1000 });
+      if (p === '/api/me') return send({ name: 'Zahra Mushtaq', email: 'zahra@example.com', points: 240, emailVerified: false, referralCode: 'THAB7K2', referred: 3, rewarded: 1, reward: 100, minOrder: 1000 });
       const loggedIn = Boolean(req.headers.authorization);
       if (p === '/api/orders/mine') return loggedIn ? send(orders) : send({ error: 'Please log in' }, 401);
       if (p === '/api/orders' && req.method === 'GET') return loggedIn ? send(orders) : send({ error: 'Please log in' }, 401);

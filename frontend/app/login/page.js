@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../lib/api';
@@ -28,6 +29,8 @@ export default function Login() {
 
   useEffect(() => {
     setRef(savedRef());
+    const v = new URLSearchParams(window.location.search).get('verified');
+    if (v) { setOk(v === '1'); setMsg(v === '1' ? t('Your email is verified. Thank you!') : t('This verification link is not valid or has expired.')); }
     if (!CLIENT) return;
     const init = () => {
       window.google.accounts.id.initialize({ client_id: CLIENT, callback: async (r) => {
@@ -75,6 +78,7 @@ export default function Login() {
           {signup && <input name="ref" placeholder={t('Referral code (optional)')} value={ref} onChange={(e) => setRef(e.target.value)} />}
           <button className="primary" disabled={busy}>{busy ? '...' : t('Submit')}</button>
         </form>
+        {!signup && <p><Link href="/forgot">{t('Forgot password?')}</Link></p>}
         <p className={ok ? 'okmsg' : 'errmsg'}>{msg}</p>
       </div>
     </div>

@@ -16,21 +16,29 @@ import { adminTools } from './admin.js';
 import { marketing } from './marketing.js';
 import { blog } from './blog.js';
 import { returns } from './returns.js';
-import { accounts, createUser } from './accounts.js';
+import { accounts, createUser, sendVerification } from './accounts.js';
 import { chartFor } from './sizecharts.js';
 import { sendWelcome } from './mail.js';
+import { cleanProduct } from './productdata.js';
+import helmet from 'helmet';
 
 const app = express();
 app.set('trust proxy', 1); // Render sits behind a proxy
 for (const k of ['MONGODB_URI', 'JWT_SECRET']) if (!process.env[k]) { console.error(`Missing ${k} in backend/.env`); process.exit(1); }
-app.use((req, res, next) => { // basic security headers
-  res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
-  next();
-});
+app.use(helmet({ frameguard: { action: 'deny' }, crossOriginResourcePolicy: { policy: 'cross-origin' } })); // security headers
 app.use(cors({ origin: String(process.env.CLIENT_URL).split(',').map((s) => s.trim()) }));
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhook); // needs the raw body: keep it above express.json()
 app.use(express.json({ limit: '1mb' }));
+
+// General guard: one visitor can send only so many requests per minute (RATE_LIMIT, default 300). Login has its own, stricter limit below.
+const seen = new Map();
+setInterval(() => seen.clear(), 60000).unref();
+app.use('/api', (req, res, next) => {
+  const max = Number(process.env.RATE_LIMIT) || 300;
+  const n = (seen.get(req.ip) || 0) + 1; seen.set(req.ip, n);
+  n > max ? res.status(429).json({ error: 'Too many requests. Please slow down for a minute.' }) : next();
+});
 
 // Slow down password guessing: 10 login/signup tries per minute per visitor
 const tries = new Map();
@@ -61,6 +69,7 @@ app.post('/api/signup', slow, async (req, res) => {
   try {
     const user = await createUser({ name: String(name).trim().slice(0, 60), email, passwordHash: await bcrypt.hash(String(password), 10) }, req.body.ref);
     sendWelcome(user);
+    sendVerification(user);
     res.status(201).json(session(user));
   } catch (e) { fail(res, 400, e.code === 11000 ? 'Email already used' : e.message); }
 });
@@ -94,11 +103,18 @@ app.get('/api/products/:id', async (req, res) => {
   const p = mongoose.isValidObjectId(req.params.id) && await Product.findById(req.params.id);
   p ? res.json({ ...p.toObject(), sizeChartRows: chartFor(p) }) : fail(res, 404, 'Product not found');
 });
-app.post('/api/products', auth, admin, async (req, res) =>
-  res.status(201).json(await Product.create(req.body)));
-app.put('/api/products/:id', auth, admin, async (req, res) =>
-  res.json(await Product.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true })));
+app.post('/api/products', auth, admin, async (req, res) => {
+  try { res.status(201).json(await Product.create(cleanProduct(req.body))); } catch (e) { fail(res, 400, e.message); }
+});
+app.put('/api/products/:id', auth, admin, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, 'Product not found');
+  try {
+    const p = await Product.findByIdAndUpdate(req.params.id, { $set: cleanProduct(req.body, { partial: true }) }, { new: true, runValidators: true });
+    p ? res.json(p) : fail(res, 404, 'Product not found');
+  } catch (e) { fail(res, 400, e.message); }
+});
 app.delete('/api/products/:id', auth, admin, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, 'Product not found');
   await Product.findByIdAndDelete(req.params.id);
   res.json({ ok: true });
 });

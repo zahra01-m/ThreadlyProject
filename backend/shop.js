@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { User, Product, Order, Coupon, Sale } from './models.js';
 import { notify } from './notify.js';
 import { CITIES, FREE_FROM, shipping } from './delivery.js';
-import { REF_POINTS, REF_MIN } from './config.js';
+import { rewardReferral } from './accounts.js';
 
 const activeSales = () => Sale.find({ startAt: { $lte: new Date() }, endAt: { $gte: new Date() } }).sort({ endAt: 1 });
 const changeStock = (i, by) => Product.updateOne(
@@ -11,6 +11,7 @@ const changeStock = (i, by) => Product.updateOne(
   { $inc: { 'variants.$.stock': by } });
 const restock = async (o) => {
   for (const i of o.items) await changeStock(i, i.qty);
+  if (o.coupon) await Coupon.updateOne({ code: o.coupon, usedCount: { $gt: 0 } }, { $inc: { usedCount: -1 } }); // a cancelled order gives its coupon use back
   if (o.pointsUsed) await User.updateOne({ _id: o.user }, { $inc: { points: o.pointsUsed } });
 };
 const PHONE = /^(\+92|0)3\d{9}$/;
@@ -56,17 +57,21 @@ async function price(userId, { items, coupon, usePoints, city }) {
       size: String(i.size), color: String(i.color), qty: i.qty });
   }
   const subtotal = lines.reduce((t, i) => t + i.price * i.qty, 0);
-  let goods = subtotal;
+  let goods = subtotal, used = null;
   if (coupon) {
     const c = await Coupon.findOne({ code: String(coupon).trim().toUpperCase(), expiresAt: { $gte: new Date() } });
     if (!c) throw new Error('Coupon is invalid or expired');
     if (c.firstOrderOnly && await Order.exists({ user: userId })) throw new Error('Coupon is for first orders only');
+    if (c.maxUses && (c.usedCount || 0) >= c.maxUses) throw new Error('This coupon has been fully used');
+    if (c.perUser && await Order.countDocuments({ user: userId, coupon: c.code, status: { $ne: 'Cancelled' } }) >= c.perUser)
+      throw new Error(c.perUser === 1 ? 'You have already used this coupon' : `You can use this coupon only ${c.perUser} times`);
+    used = c;
     goods = Math.round(goods * (1 - c.percent / 100));
   }
   const fee = goods >= FREE_FROM ? 0 : ship.fee;
   const user = await User.findById(userId);
   const pointsUsed = usePoints ? Math.min(user.points || 0, goods) : 0;
-  return { lines, subtotal, discount: subtotal - goods + pointsUsed, pointsUsed, fee, days: ship.days,
+  return { lines, subtotal, discount: subtotal - goods + pointsUsed, pointsUsed, fee, days: ship.days, couponCode: used?.code, couponId: used?._id,
     total: goods - pointsUsed + fee, points: user.points || 0 };
 }
 
@@ -153,7 +158,7 @@ export function shop(app, { auth, admin, fail }) {
     if (!methods().includes(paymentMethod)) return fail(res, 400, 'Payment method not available');
     if (paymentMethod === 'wallet' && String(txnId || '').trim().length < 6) return fail(res, 400, 'Enter your transaction ID');
     const taken = [];
-    let spent = 0, order, checkoutUrl;
+    let spent = 0, order, checkoutUrl, claimed;
     try {
       const q = await price(req.user.id, req.body);
       for (const line of q.lines) {
@@ -166,8 +171,13 @@ export function shop(app, { auth, admin, fail }) {
         if (!r.modifiedCount) throw new Error('Not enough points');
         spent = q.pointsUsed;
       }
+      if (q.couponId) { // take one use of the coupon; two people cannot both take the last one
+        const r = await Coupon.updateOne({ _id: q.couponId, $or: [{ maxUses: { $exists: false } }, { maxUses: null }, { $expr: { $lt: ['$usedCount', '$maxUses'] } }] }, { $inc: { usedCount: 1 } });
+        if (!r.modifiedCount) throw new Error('This coupon has been fully used');
+        claimed = q.couponId;
+      }
       const free = q.total === 0;
-      order = await Order.create({ user: req.user.id, items: taken, total: q.total, discount: q.discount,
+      order = await Order.create({ user: req.user.id, items: taken, total: q.total, discount: q.discount, coupon: q.couponCode,
         pointsUsed: q.pointsUsed, deliveryFee: q.fee, name, address, city, phone,
         paymentMethod: free ? 'points' : paymentMethod,
         paymentStatus: free ? 'Paid' : paymentMethod === 'wallet' ? 'Pending verification' : 'Unpaid',
@@ -177,6 +187,7 @@ export function shop(app, { auth, admin, fail }) {
       if (order) await Order.deleteOne({ _id: order._id });
       for (const i of taken) await changeStock(i, i.qty);
       if (spent) await User.updateOne({ _id: req.user.id }, { $inc: { points: spent } });
+      if (claimed) await Coupon.updateOne({ _id: claimed }, { $inc: { usedCount: -1 } });
       return fail(res, 400, e.message);
     }
     const needsCard = paymentMethod === 'card' && order.total > 0 && cardMode() === 'demo';
@@ -223,8 +234,12 @@ export function shop(app, { auth, admin, fail }) {
     res.json({ paid, total: order.total });
   });
 
-  app.get('/api/orders/mine', auth, async (req, res) =>
-    res.json(await Order.find({ user: req.user.id }).sort({ createdAt: -1 })));
+  // Lists come in pages: ?limit=50&skip=0 (default 100 for a customer, 50 for admin; at most 200 at once)
+  const paging = (req, dflt) => ({ limit: Math.min(Math.max(parseInt(req.query.limit) || dflt, 1), 200), skip: Math.max(parseInt(req.query.skip) || 0, 0) });
+  app.get('/api/orders/mine', auth, async (req, res) => {
+    const { limit, skip } = paging(req, 100);
+    res.json(await Order.find({ user: req.user.id }).sort({ createdAt: -1 }).skip(skip).limit(limit));
+  });
 
   app.post('/api/orders/:id/cancel', auth, async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, 'Order not found');
@@ -235,7 +250,11 @@ export function shop(app, { auth, admin, fail }) {
     res.json({ ok: true });
   });
 
-  app.get('/api/orders', auth, admin, async (req, res) => res.json(await Order.find().sort({ createdAt: -1 })));
+  app.get('/api/orders', auth, admin, async (req, res) => {
+    const { limit, skip } = paging(req, 50);
+    const filter = ['Pending', 'Shipped', 'Delivered', 'Cancelled'].includes(req.query.status) ? { status: req.query.status } : {};
+    res.json(await Order.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit));
+  });
   app.patch('/api/orders/:id', auth, admin, async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, 'Order not found');
     const before = await Order.findById(req.params.id);
@@ -258,10 +277,7 @@ export function shop(app, { auth, admin, fail }) {
       if (order.status === 'Delivered') { // 1 point per PKR 100, only once
         const first = await Order.updateOne({ _id: order._id, pointsAwarded: { $ne: true } }, { pointsAwarded: true });
         if (first.modifiedCount) await User.updateOne({ _id: order.user }, { $inc: { points: Math.floor(order.total / 100) } });
-        if (order.total >= REF_MIN) { // referral: reward the new customer and the friend who invited them, once
-          const claim = await User.findOneAndUpdate({ _id: order.user, referredBy: { $exists: true }, referralRewarded: { $ne: true } }, { referralRewarded: true });
-          if (claim) await User.updateMany({ _id: { $in: [claim._id, claim.referredBy] } }, { $inc: { points: REF_POINTS } });
-        }
+        await rewardReferral(order.user).catch((e) => console.error('Referral:', e.message)); // needs a verified email and a big enough order
       }
       if (order.status !== 'Pending') notify(order, order.status.toLowerCase());
     }
@@ -277,6 +293,10 @@ export function shop(app, { auth, admin, fail }) {
     } catch (e) { fail(res, 400, e.message); }
   });
   app.post('/api/coupons', auth, admin, async (req, res) => {
-    try { res.status(201).json(await Coupon.create(req.body)); } catch (e) { fail(res, 400, e.message); }
+    try {
+      const { code, percent, expiresAt, firstOrderOnly, maxUses, perUser } = req.body;
+      const whole = (v) => (v === undefined || v === null || v === '' ? undefined : Number(v));
+      res.status(201).json(await Coupon.create({ code, percent, expiresAt, firstOrderOnly: Boolean(firstOrderOnly), maxUses: whole(maxUses), perUser: whole(perUser) }));
+    } catch (e) { fail(res, 400, e.message); }
   });
 }
