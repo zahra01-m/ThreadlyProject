@@ -5,7 +5,9 @@
     "dev": "node --watch server.js",
     "start": "node server.js",
     "seed": "node seed.js",
-    "seed-posts": "node seed-posts.js"
+    "seed-posts": "node seed-posts.js",
+    "test": "node tests/run.js",
+    "test:unit": "node --test tests/unit.test.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.0",
@@ -13,9 +15,13 @@
     "dotenv": "^16.4.0",
     "express": "^5.0.0",
     "jsonwebtoken": "^9.0.0",
-    "mongoose": "^8.0.0"
+    "mongoose": "^9.13.6"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^10.1.0",
+    "supertest": "^7.0.0"
   }
 }
