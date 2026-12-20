@@ -21,7 +21,7 @@ export function SampleData({ compact = false, onChange }) {
     } catch (e) { setMsg(e.message); }
     setBusy('');
   }
-  if (!s) return <p>{msg || 'Loading...'}</p>;
+  if (!s || Array.isArray(s)) return <p>{msg || 'Loading...'}</p>;
   return (
     <div className="sample">
       {!compact && <h3>🧪 Sample data</h3>}
@@ -37,7 +37,7 @@ export function SampleData({ compact = false, onChange }) {
       {msg && <p className="errmsg" role="alert">{msg}</p>}
       {s.loaded && <details open={!compact}><summary>Customer logins for the demo</summary>
         <p><small>Password for all: <b>{s.password}</b></small></p>
-        <ul className="logins">{s.logins.slice(0, 4).map((e) => <li key={e}>{e}</li>)}</ul>
+        <ul className="logins">{(s.logins || []).slice(0, 4).map((e) => <li key={e}>{e}</li>)}</ul>
         <p><small>Also check: <Link href="/admin">Dashboard</Link> · <Link href="/admin/orders">Orders</Link> · <Link href="/admin/reviews">Reviews</Link> · <Link href="/admin/returns">Returns</Link> · <Link href="/orders">My orders</Link></small></p>
         <p className="warnnote">⚠️ Sample customers have a public password. Remove sample data before your real launch.</p></details>}
     </div>

@@ -25,14 +25,14 @@ export default function SystemCheck() {
     try { setStripe(await api('/api/admin/stripe-check', 'POST')); } catch (e) { setStripe({ ok: false, error: e.message }); }
     setBusy('');
   }
-  if (!h) return <p>{res?.error || 'Loading...'}</p>;
+  if (!h?.mail || !h?.payments) return <p>{res?.error || 'Loading...'}</p>;
   const m = h.mail, p = h.payments;
   return (
     <div className="syscheck">
       <h3>🩺 System check</h3>
       <ul className="checks2">
         <Row ok={m.provider !== 'none' && !!m.from} title={`Email: ${m.provider === 'none' ? 'not set up' : m.provider === 'brevo' ? 'Brevo' : 'SMTP'}${m.from ? ` (${m.from})` : ''}`}>
-          {m.problems.map((x) => <div key={x}>{x}</div>)}
+          {(m.problems || []).map((x) => <div key={x}>{x}</div>)}
           {m.provider !== 'none' && <div>Last 24 hours: {m.sent24h} sent, {m.failed24h} failed.</div>}
         </Row>
         <Row ok={p.cards === 'stripe'} warn={p.cards === 'demo'} title={`Card payment: ${p.cards === 'stripe' ? 'Stripe' : p.cards === 'demo' ? 'built-in test card form' : 'off'}`}>
@@ -51,7 +51,7 @@ export default function SystemCheck() {
       <div className="row"><input type="email" placeholder="Your email (empty = admin email)" value={to} onChange={(e) => setTo(e.target.value)} />
         <button onClick={testMail} disabled={busy === 'mail'}>{busy === 'mail' ? 'Sending...' : 'Send test'}</button></div>
       {res && <p className={res.ok ? 'okmsg' : 'errmsg'} role="status">{res.ok ? `Sent to ${res.to}. Check the inbox (and spam).` : `Failed: ${res.error}`}{res.hint && <><br /><b>Fix:</b> {res.hint}</>}</p>}
-      {m.recent.length > 0 && <details><summary>Recent messages ({m.recent.length})</summary>
+      {(m.recent || []).length > 0 && <details><summary>Recent messages ({m.recent.length})</summary>
         <table><tbody>{m.recent.map((r) => <tr key={r._id}><td>{r.ok ? '✅' : '❌'}</td><td><small>{new Date(r.at).toLocaleString()}</small></td><td>{r.kind}</td><td>{r.to}</td><td><small>{r.error || ''}</small></td></tr>)}</tbody></table></details>}
     </div>
   );

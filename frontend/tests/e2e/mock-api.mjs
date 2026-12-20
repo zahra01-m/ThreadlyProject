@@ -82,6 +82,8 @@ export function startMock(port = 5055) {
       if (p === '/api/admin/posts') return send(posts);
       if ((p.startsWith('/api/admin/') || p === '/api/reviews' || p === '/api/coupons' || p === '/api/sales') && !loggedIn) return send({ error: 'Please log in' }, 401);
       if (p === '/api/admin/stats') return send({ revenue: 0, orders: 0, average: 0, customers: 0, products: 0, repeatRate: 0, days: [], byStatus: [], top: [], low: [] });
+      if (p === '/api/admin/health') return send({ mail: { provider: 'none', from: null, problems: ['No email service is set up.'], sent24h: 0, failed24h: 0, recent: [], whatsapp: false, adminAlerts: false }, payments: { cards: 'demo', stripeWebhook: false }, ai: false, images: false, urls: {} });
+      if (p === '/api/admin/sample') return send({ loaded: false, enabled: true, users: 0, orders: 0, reviews: 0, coupons: 0, sales: 0, password: 'Sample@123', logins: [] });
       if (p.startsWith('/api/admin/') || p === '/api/reviews' || p === '/api/coupons' || p === '/api/sales') return send([]);
       send({ error: 'Not found' }, 404);
     });

@@ -1,6 +1,10 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 /** @type {import('next').NextConfig} */
 export default {
   poweredByHeader: false,
+  turbopack: { root: path.dirname(fileURLToPath(import.meta.url)) }, // this folder is the project root (silences the "multiple lockfiles" warning)
   images: { formats: ['image/webp'], minimumCacheTTL: 604800, qualities: [70, 75] }, // /public pictures are resized and sent as webp
   async headers() {
     return [
