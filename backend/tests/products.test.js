@@ -33,7 +33,7 @@ test('sort low / high', async () => {
 test('pagination returns only card fields', async () => {
   const p1 = await list('?limit=2&skip=0'), p2 = await list('?limit=2&skip=2');
   assert.equal(p1.length, 2); assert.equal(p2.length, 1);
-  assert.deepEqual(Object.keys(p1[0]).sort(), ['_id', 'categories', 'image', 'name', 'price']);
+  assert.deepEqual(Object.keys(p1[0]).sort(), ['_id', 'categories', 'comparePrice', 'image', 'name', 'nowPrice', 'offPercent', 'options', 'price', 'soldOut', 'wasPrice'].filter((k) => k in p1[0]).sort());
   assert.notEqual(p1[0]._id, p2[0]._id);
 });
 

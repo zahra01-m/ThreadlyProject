@@ -4,9 +4,9 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { api } from '../lib/api';
-import { link } from '../lib/categories';
 import Banners from './banners';
 import ProductCard from './product-card';
+import { Tiles, Perks, Collage, BestSellers, Testimonials } from './home-extras';
 
 const PAGE = 24; // products loaded at a time: the first screen appears quickly instead of waiting for the whole catalogue
 const EMPTY = { q: '', size: '', max: '', sort: '' };
@@ -52,24 +52,25 @@ function Shop() {
           <small>{t("WOMEN'S COLLECTION")}</small>
           <h1>{t('Wear your')} <em>{t('story.')}</em></h1>
           <p>{t('Stitched, unstitched and modest wear, delivered to your door.')}</p>
-          <a className="btn" href="#shop">{t('Shop now')}</a>
+          <a className="btn" href="#shop">{t('Shop now')}</a>{' '}
+          <Link className="btn ghostbtn" href="/chat">✨ {t('Ask the AI Stylist')}</Link>
         </div>
-        <img src="/mark-sm.png" alt="Threadly logo" width="300" height="302" decoding="async" fetchPriority="high" />
+        <Collage />
       </section>
-      <div className="tiles">
-        {['2-Piece Stitched', '3-Piece Unstitched', 'Abayas', 'Eid Collection'].map((c) =>
-          <Link key={c} href={link(c)}>{t(c)}</Link>)}
-      </div>
+      <Perks />
+      <Tiles />
+      <BestSellers />
+      <Testimonials />
     </>}
     <h2 id="shop">{t(category || 'All Products')}</h2>
     {category && <p><Link href="/">← {t('All Products')}</Link></p>}
     <div className="filters">
-      <input placeholder={t('Search')} {...field('q')} />
-      <select {...field('size')}>
+      <input placeholder={t('Search')} aria-label={t('Search')} {...field('q')} />
+      <select aria-label={t('Size')} {...field('size')}>
         <option value="">{t('All sizes')}</option><option>S</option><option>M</option><option>L</option><option>XL</option><option value="Unstitched">{t('Unstitched')}</option><option value="Free">{t('Free')}</option>
       </select>
-      <input type="number" min="0" placeholder={t('Max price')} {...field('max')} />
-      <select {...field('sort')}>
+      <input type="number" min="0" placeholder={t('Max price')} aria-label={t('Max price')} {...field('max')} />
+      <select aria-label={t('Sort')} {...field('sort')}>
         <option value="">{t('Newest')}</option><option value="low">{t('Price: low to high')}</option><option value="high">{t('Price: high to low')}</option>
       </select>
       {filtered && <button className="ghost" onClick={() => setF(EMPTY)}>{t('Clear filters')}</button>}

@@ -1,10 +1,8 @@
 'use client';
-import Pic from '../../pic';
+import ProductCard from '../../product-card';
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../../lib/api';
-import { productPath } from '../../../lib/seo';
 
 export function SizeGuide({ product }) {
   const { t } = useTranslation();
@@ -46,12 +44,7 @@ export function More({ product }) {
   useEffect(() => { api(`/api/products/${product._id}/recommendations`).then(setList).catch(() => {}); }, [product._id]);
   if (!list.length) return null;
   return (<>
-    <h2>{t('You may also like')}</h2>
-    <div className="grid">{list.map((p) => (
-      <Link className="card product" key={p._id} href={productPath(p)}>
-        {p.image ? <Pic className="thumb" src={p.image} alt={p.name} width={400} height={600} cloudWidth={600} /> : <div className="thumb">{p.name[0]}</div>}
-        <div className="info"><h3>{p.name}</h3><span className="price">PKR {p.price}</span></div>
-      </Link>
-    ))}</div>
+    <div className="sec-head"><h2>{t('You may also like')}</h2></div>
+    <div className="grid">{list.map((p) => <ProductCard key={p._id} p={p} />)}</div>
   </>);
 }

@@ -15,6 +15,7 @@ const userSchema = new Schema({
   emailVerified: Boolean,
   resetHash: String, resetExpires: Date,     // password reset link (only a hash is stored)
   verifyHash: String, verifyExpires: Date,   // email verification link
+  sample: Boolean,                           // created by "Load sample data"
 });
 export const User = model('User', userSchema);
 
@@ -25,6 +26,9 @@ const productSchema = new Schema({
   description: String,
   image: String,
   sizeChart: String,
+  comparePrice: { type: Number, min: 0 },  // old price shown crossed out ("was PKR ...")
+  fabric: String, care: String,            // shown on the product page when filled in
+  highlights: [String],                    // short bullet points
   variants: [{ size: String, color: String, stock: { type: Number, min: 0 } }],
 }, { timestamps: true });
 productSchema.index({ categories: 1, createdAt: -1 });
@@ -54,6 +58,7 @@ const orderSchema = new Schema({
   trackingNumber: String,
   deliveredAt: Date,
   coupon: String,
+  sample: Boolean,
   // Return / exchange request (see returns.js). `kind` is Return or Exchange; `items` are positions in the items list above.
   returnReq: {
     kind: { type: String, enum: ['Return', 'Exchange'] },
@@ -78,6 +83,7 @@ const couponSchema = new Schema({
   maxUses: { type: Number, min: 1 },      // how many orders in total may use it (empty = no limit)
   perUser: { type: Number, min: 1 },      // how many times one customer may use it (empty = no limit)
   usedCount: { type: Number, default: 0 },
+  sample: Boolean,
 });
 export const Coupon = model('Coupon', couponSchema);
 
@@ -86,6 +92,7 @@ const saleSchema = new Schema({
   percent: { type: Number, min: 1, max: 90, required: true },
   startAt: { type: Date, required: true },
   endAt: { type: Date, required: true },
+  sample: Boolean,
 });
 saleSchema.index({ startAt: 1, endAt: 1 });
 export const Sale = model('Sale', saleSchema);
@@ -93,7 +100,7 @@ export const Sale = model('Sale', saleSchema);
 const reviewSchema = new Schema({
   product: Schema.Types.ObjectId,
   user: Schema.Types.ObjectId,
-  name: String, rating: Number, title: String, text: String, photo: String,
+  name: String, rating: Number, title: String, text: String, photo: String, sample: Boolean,
   fit: { type: String, enum: ['', 'Runs small', 'True to size', 'Runs large'], default: '' },
   helpful: [Schema.Types.ObjectId], // users who found this review helpful
   reply: String, replyAt: Date,     // answer from the store
@@ -110,20 +117,20 @@ bannerSchema.index({ active: 1, createdAt: -1 });
 export const Banner = model('Banner', bannerSchema);
 
 const subscriberSchema = new Schema({
-  email: { type: String, unique: true, lowercase: true }, unsubscribed: Boolean,
+  email: { type: String, unique: true, lowercase: true }, unsubscribed: Boolean, sample: Boolean,
 }, { timestamps: true });
 export const Subscriber = model('Subscriber', subscriberSchema);
 
 const cartSchema = new Schema({
   user: { type: Schema.Types.ObjectId, unique: true },
   items: [{ product: Schema.Types.ObjectId, name: String, size: String, color: String, qty: Number, price: Number }],
-  reminderSentAt: Date,
+  reminderSentAt: Date, sample: Boolean,
 }, { timestamps: true });
 cartSchema.index({ reminderSentAt: 1, updatedAt: 1 });
 export const Cart = model('Cart', cartSchema);
 
 const campaignSchema = new Schema({
-  name: String, segment: String, subject: String, subjectB: String, body: String, sentAt: Date,
+  name: String, segment: String, subject: String, subjectB: String, body: String, sentAt: Date, sample: Boolean,
   recipients: [{ user: Schema.Types.ObjectId, ref: Schema.Types.ObjectId, kind: String, email: String, name: String,
     variant: String, sent: Boolean, opened: Boolean }],
 });
@@ -136,3 +143,11 @@ const postSchema = new Schema({
 }, { timestamps: true });
 postSchema.index({ published: 1, createdAt: -1 });
 export const Post = model('Post', postSchema);
+
+// Every email the shop tries to send, so the admin can see why one did not arrive (kept 30 days)
+const mailLogSchema = new Schema({
+  to: String, subject: String, kind: String, ok: Boolean, provider: String, error: String, hint: String,
+  at: { type: Date, default: Date.now, expires: 30 * 86400 },
+});
+mailLogSchema.index({ at: -1 });
+export const MailLog = model('MailLog', mailLogSchema);

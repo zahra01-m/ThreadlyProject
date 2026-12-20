@@ -1,3 +1,4 @@
+import { applySales, cardOptions } from './pricing.js';
 import { Product, Order } from './models.js';
 import { chartFor, suggest } from './sizecharts.js';
 import { askJSON, aiMessage, checkAI } from './ai.js';
@@ -52,7 +53,7 @@ Return JSON {"size": string, "reason": string}. The size must come from the char
 
   app.get('/api/products/:id/recommendations', limit, async (req, res) => {
     const saved = cache.get(req.params.id);
-    if (saved && Date.now() - saved.time < 3600000) return res.json(saved.list);
+    if (saved && Date.now() - saved.time < 3600000) return res.json((await applySales(saved.list)).map(cardOptions));
     const p = await Product.findById(req.params.id).catch(() => null);
     if (!p) return res.json([]);
     const orders = await Order.find({ 'items.product': p._id }).limit(50);
@@ -67,6 +68,6 @@ Return JSON {"ids": string[]}.`);
       const ranked = [...new Set(a.ids)].map((id) => found.find((x) => x.id === id)).filter(Boolean).slice(0, 4);
       if (ranked.length) { list = ranked; cache.set(req.params.id, { time: Date.now(), list }); }
     } catch (e) { console.error(e.message); } // fall back to the unranked list
-    res.json(list);
+    res.json((await applySales(list)).map(cardOptions));
   });
 }

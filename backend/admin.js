@@ -1,11 +1,54 @@
 import mongoose from 'mongoose';
-import { User, Product, Order, Coupon, Sale, Banner } from './models.js';
+import { User, Product, Order, Coupon, Sale, Banner, MailLog } from './models.js';
+import { loadSample, clearSample, sampleStatus } from './sample.js';
+import { mailStatus, sendEmail, layout, button, clientUrl, esc } from './mail.js';
+import { cardMode } from './shop.js';
 import { segmentOf } from './segments.js';
 
 const day = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' }); // YYYY-MM-DD
 const ok = (id) => mongoose.isValidObjectId(id);
 
 export function adminTools(app, { auth, admin, fail }) {
+  // ---- Sample data (demo customers, orders, reviews...) ----
+  const sampleOff = (res) => process.env.ALLOW_SAMPLE === 'off' && fail(res, 403, 'Sample data is switched off (ALLOW_SAMPLE=off)');
+  app.get('/api/admin/sample', auth, admin, async (req, res) => res.json({ ...(await sampleStatus()), enabled: process.env.ALLOW_SAMPLE !== 'off' }));
+  app.post('/api/admin/sample', auth, admin, async (req, res) => {
+    if (sampleOff(res)) return;
+    try { res.status(201).json(await loadSample({ adminId: req.user.id, reset: Boolean(req.body?.reset) })); }
+    catch (e) { console.error('Sample data:', e); fail(res, 400, e.message); }
+  });
+  app.delete('/api/admin/sample', auth, admin, async (req, res) => res.json({ removed: await clearSample(), ...(await sampleStatus()) }));
+
+  // ---- System check: is email / card payment / AI / images set up, and why did a message fail? ----
+  app.get('/api/admin/health', auth, admin, async (req, res) => {
+    const since = new Date(Date.now() - 864e5);
+    const [recent, failed, sent] = await Promise.all([MailLog.find().sort({ at: -1 }).limit(12).lean(),
+      MailLog.countDocuments({ ok: false, at: { $gte: since } }), MailLog.countDocuments({ ok: true, at: { $gte: since } })]);
+    const mode = cardMode();
+    res.json({
+      mail: { ...mailStatus(), sent24h: sent, failed24h: failed, recent },
+      payments: { cards: mode, stripeWebhook: Boolean(process.env.STRIPE_WEBHOOK_SECRET), jazzcash: Boolean(process.env.JAZZCASH_NUMBER), easypaisa: Boolean(process.env.EASYPAISA_NUMBER), bank: Boolean(process.env.BANK_DETAILS) },
+      ai: Boolean(process.env.GEMINI_API_KEY), images: Boolean(process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET),
+      urls: { client: clientUrl(), api: process.env.API_URL || '' },
+    });
+  });
+  app.post('/api/admin/mail-test', auth, admin, async (req, res) => {
+    const me = await User.findById(req.user.id).select('email').lean();
+    const to = String(req.body?.to || me?.email || '').trim();
+    try {
+      await sendEmail(to, 'Threadly test email', layout({ title: 'Email is working', body: `<p style="font-size:15px;line-height:1.7">This test message was sent from your Threadly admin panel. Customers will receive order and account emails the same way.</p>${button('Open the shop', clientUrl())}` }), { kind: 'test' });
+      res.json({ ok: true, to });
+    } catch (e) { res.json({ ok: false, to, error: e.message, hint: e.hint || mailStatus().problems[0] || '' }); }
+  });
+  app.post('/api/admin/stripe-check', auth, admin, async (req, res) => {
+    if (!process.env.STRIPE_SECRET_KEY) return res.json({ ok: false, error: 'STRIPE_SECRET_KEY is empty, so the built-in test card form is used.' });
+    try {
+      const r = await fetch('https://api.stripe.com/v1/balance', { headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}` } });
+      const d = await r.json().catch(() => ({}));
+      res.json(r.ok ? { ok: true, live: d.livemode === true } : { ok: false, error: d.error?.message || `Stripe answered ${r.status}` });
+    } catch (e) { res.json({ ok: false, error: 'Could not reach Stripe: ' + e.message }); }
+  });
+
   app.get('/api/admin/stats', auth, admin, async (req, res) => {
     const live = { status: { $ne: 'Cancelled' } };
     const since = new Date(Date.now() - 14 * 864e5);

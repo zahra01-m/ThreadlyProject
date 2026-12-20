@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { CountUp } from '../motion';
+import { SampleData } from '../sample-data';
+import SystemCheck from './system-check';
 
 const short = (v) => v >= 1000 ? (v / 1000).toFixed(1).replace('.0', '') + 'k' : String(v);
 
@@ -27,7 +29,8 @@ export default function Dashboard() {
   const [s, setS] = useState(null);
   const [msg, setMsg] = useState('');
   const [ready, setReady] = useState(false);
-  useEffect(() => { api('/api/admin/stats').then((d) => { setS(d); setTimeout(() => setReady(true), 80); }).catch((e) => setMsg(e.message)); }, []);
+  const refresh = () => api('/api/admin/stats').then((d) => { setS(d); setTimeout(() => setReady(true), 80); }).catch((e) => setMsg(e.message));
+  useEffect(() => { refresh(); }, []);
   if (!s) return <div className="grid">{[1, 2, 3, 4].map((i) => <div key={i} className="skeleton" style={{ aspectRatio: '3/1' }} />)}<p>{msg}</p></div>;
   const totalStatus = s.byStatus.reduce((t, x) => t + x.value, 0) || 1;
   const cards = [['💰', 'Sales (not cancelled)', s.revenue, 'PKR '], ['📦', 'Orders', s.orders], ['🧾', 'Average order', s.average, 'PKR '],
@@ -47,6 +50,10 @@ export default function Dashboard() {
         {s.top.length ? s.top.map((p, i) => <p key={p._id}><b>{i + 1}.</b> {p._id}: {p.qty} sold (PKR {p.revenue})</p>) : <p>No sales yet</p>}</div>
       <div className="card"><h3>Low stock (3 or fewer)</h3>
         {s.low.length ? s.low.map((p, i) => <p key={i}>{p.name} ({p.size}): <span className="pill Cancelled">{p.stock} left</span></p>) : <p>All good ✓</p>}</div>
+    </div>
+    <div className="grid" style={{ marginTop: 20 }}>
+      <div className="card"><SampleData onChange={refresh} /></div>
+      <div className="card"><SystemCheck /></div>
     </div>
   </>);
 }

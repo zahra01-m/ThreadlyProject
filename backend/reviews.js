@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
+import { applySales, cardOptions } from './pricing.js';
 import jwt from 'jsonwebtoken';
 import { User, Order, Product, Review } from './models.js';
 
@@ -33,6 +34,15 @@ export function reviews(app, { auth, admin, fail }) {
       ratingCache = { time: Date.now(), data: Object.fromEntries(rows.map((r) => [String(r._id), { avg: Math.round(r.avg * 10) / 10, count: r.count }])) };
     }
     res.json(ratingCache.data);
+  });
+
+  // A few of the best written reviews for the home page ("What customers say")
+  app.get('/api/reviews/featured', async (req, res) => {
+    const list = await Review.find({ rating: { $gte: 4 }, text: { $exists: true, $ne: '' } }).sort({ createdAt: -1 }).limit(30).lean();
+    const pick = list.filter((r) => String(r.text).length >= 30).slice(0, 6);
+    const names = new Map((await Product.find({ _id: { $in: pick.map((r) => r.product) } }).select('name image').lean()).map((p) => [String(p._id), p]));
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json(pick.map((r) => ({ _id: r._id, name: r.name, rating: r.rating, text: r.text, createdAt: r.createdAt, product: r.product, productName: names.get(String(r.product))?.name, productImage: names.get(String(r.product))?.image })));
   });
 
   // Can this customer review this product, and have they already?
@@ -112,7 +122,7 @@ export function reviews(app, { auth, admin, fail }) {
 
   app.get('/api/wishlist', auth, async (req, res) => {
     const user = await User.findById(req.user.id);
-    res.json(await Product.find({ _id: { $in: user.wishlist } }));
+    res.json((await applySales(await Product.find({ _id: { $in: user.wishlist } }))).map(cardOptions));
   });
   app.post('/api/wishlist/:id', auth, async (req, res) => {
     const id = String(req.params.id);

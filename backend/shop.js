@@ -1,11 +1,12 @@
 import mongoose from 'mongoose';
 import crypto from 'node:crypto';
 import { User, Product, Order, Coupon, Sale } from './models.js';
-import { notify } from './notify.js';
+const announce = (order, stage = 'confirmed') => { notify(order, stage); notifyAdmin(order); }; // customer message + owner alert
+import { notify, notifyAdmin, notifyText } from './notify.js';
+import { activeSales, priceFor } from './pricing.js';
 import { CITIES, FREE_FROM, shipping } from './delivery.js';
 import { rewardReferral } from './accounts.js';
 
-const activeSales = () => Sale.find({ startAt: { $lte: new Date() }, endAt: { $gte: new Date() } }).sort({ endAt: 1 });
 const changeStock = (i, by) => Product.updateOne(
   { _id: i.product, variants: { $elemMatch: { size: i.size, color: i.color, ...(by < 0 && { stock: { $gte: -by } }) } } },
   { $inc: { 'variants.$.stock': by } });
@@ -18,7 +19,7 @@ const PHONE = /^(\+92|0)3\d{9}$/;
 const wallet = () => ({ jazzcash: process.env.JAZZCASH_NUMBER, easypaisa: process.env.EASYPAISA_NUMBER, bank: process.env.BANK_DETAILS });
 // Card payments: real Stripe Checkout when STRIPE_SECRET_KEY is set, otherwise a built-in TEST card form
 // (no real money, nothing is charged). Set CARD_DEMO=off to hide cards when Stripe is not configured.
-const cardMode = () => process.env.STRIPE_SECRET_KEY ? 'stripe' : process.env.CARD_DEMO === 'off' ? null : 'demo';
+export const cardMode = () => process.env.STRIPE_SECRET_KEY ? 'stripe' : process.env.CARD_DEMO === 'off' ? null : 'demo';
 const methods = () => ['cod', ...(cardMode() ? ['card'] : []),
   ...(Object.values(wallet()).some(Boolean) ? ['wallet'] : [])];
 const HOLD_MINUTES = 60; // an unpaid card order keeps its stock for this long
@@ -52,8 +53,7 @@ async function price(userId, { items, coupon, usePoints, city }) {
     if (!Number.isInteger(i.qty) || i.qty < 1) throw new Error('Invalid quantity');
     const p = mongoose.isValidObjectId(i.product) && await Product.findById(i.product);
     if (!p) throw new Error('Product not found');
-    const off = Math.max(0, ...sales.filter((s) => s.products.some((id) => id.equals(p._id))).map((s) => s.percent));
-    lines.push({ product: p._id, name: p.name, price: Math.round(p.price * (1 - off / 100)),
+    lines.push({ product: p._id, name: p.name, price: priceFor(p, sales).nowPrice, // same rule as the price shown on the page
       size: String(i.size), color: String(i.color), qty: i.qty });
   }
   const subtotal = lines.reduce((t, i) => t + i.price * i.qty, 0);
@@ -87,6 +87,7 @@ async function stripeSession(order) {
       ...(user?.email && { customer_email: user.email }), 'metadata[order]': String(order._id),
       success_url: `${firstClient()}/orders?order=${order._id}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${firstClient()}/orders?cancelled=${order._id}`,
+      expires_at: String(Math.floor(Date.now() / 1000) + HOLD_MINUTES * 60), 'payment_intent_data[description]': `Threadly order ${String(order._id).slice(-6)}`,
       'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': 'pkr',
       'line_items[0][price_data][unit_amount]': String(order.total * 100),
       'line_items[0][price_data][product_data][name]': `Threadly order ${String(order._id).slice(-6)}`,
@@ -102,7 +103,7 @@ async function stripeSession(order) {
 async function markPaid(id, extra = {}) {
   const r = await Order.findOneAndUpdate({ _id: id, paymentStatus: { $ne: 'Paid' }, status: { $ne: 'Cancelled' } },
     { paymentStatus: 'Paid', paidAt: new Date(), ...extra }, { new: true });
-  if (r) { notify(r, 'confirmed'); return true; }
+  if (r) { announce(r); return true; }
   await Order.updateOne({ _id: id, status: 'Cancelled', paymentStatus: 'Unpaid' }, { paymentStatus: 'Refund due', ...extra });
   return false;
 }
@@ -191,7 +192,7 @@ export function shop(app, { auth, admin, fail }) {
       return fail(res, 400, e.message);
     }
     const needsCard = paymentMethod === 'card' && order.total > 0 && cardMode() === 'demo';
-    if (!checkoutUrl && !needsCard) notify(order, 'confirmed'); // card orders are announced after payment
+    if (!checkoutUrl && !needsCard) announce(order); // card orders are announced after payment
     res.status(201).json({ ...order.toObject(), checkoutUrl, needsCard });
   });
 
@@ -241,6 +242,15 @@ export function shop(app, { auth, admin, fail }) {
     res.json(await Order.find({ user: req.user.id }).sort({ createdAt: -1 }).skip(skip).limit(limit));
   });
 
+  // One order (for the receipt page): the customer sees their own, the admin sees any
+  app.get('/api/orders/:id', auth, async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, 'Order not found');
+    const o = await Order.findOne({ _id: req.params.id, ...(req.user.role === 'admin' ? {} : { user: req.user.id }) }).lean();
+    if (!o) return fail(res, 404, 'Order not found');
+    const u = await User.findById(o.user).select('name email').lean();
+    res.json({ ...o, customer: u ? { name: u.name, email: u.email } : null });
+  });
+
   app.post('/api/orders/:id/cancel', auth, async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, 'Order not found');
     const o = await Order.findOneAndUpdate({ _id: req.params.id, user: req.user.id, status: 'Pending' }, { status: 'Cancelled' });
@@ -280,8 +290,30 @@ export function shop(app, { auth, admin, fail }) {
         await rewardReferral(order.user).catch((e) => console.error('Referral:', e.message)); // needs a verified email and a big enough order
       }
       if (order.status !== 'Pending') notify(order, order.status.toLowerCase());
+    } else if (set.paymentStatus === 'Paid' && before.paymentStatus !== 'Paid' && order.status !== 'Cancelled' && order.paymentMethod !== 'cod') {
+      await Order.updateOne({ _id: order._id }, { paidAt: new Date() }); // admin checked a wallet transfer
+      notify(order, 'paid');
     }
     res.json(order);
+  });
+
+  // Refund: through Stripe when the order was paid with the real Stripe checkout, otherwise it is only marked (you send the money yourself)
+  app.post('/api/orders/:id/refund', auth, admin, async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, 'Order not found');
+    const o = await Order.findById(req.params.id);
+    if (!o) return fail(res, 404, 'Order not found');
+    if (!['Paid', 'Refund due'].includes(o.paymentStatus)) return fail(res, 400, 'Only paid orders can be refunded');
+    let via = 'manual';
+    if (/^pi_/.test(o.txnId || '') && process.env.STRIPE_SECRET_KEY) {
+      const r = await fetch('https://api.stripe.com/v1/refunds', { method: 'POST', headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}` },
+        body: new URLSearchParams({ payment_intent: o.txnId }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok && d.error?.code !== 'charge_already_refunded') return fail(res, 400, 'Stripe refused the refund: ' + (d.error?.message || r.status));
+      via = 'stripe';
+    }
+    await Order.updateOne({ _id: o._id }, { paymentStatus: 'Refunded' });
+    notifyText(o, `Refund for order ${String(o._id).slice(-6)}`, `your refund of PKR ${o.total} has been ${via === 'stripe' ? 'sent to your card (it can take 5 to 10 working days to show)' : 'approved. We will send it to you using your payment method'}.`);
+    res.json({ ok: true, via });
   });
 
   app.get('/api/sale', async (req, res) => res.json((await activeSales())[0] || null));
