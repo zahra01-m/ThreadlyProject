@@ -48,7 +48,7 @@ test('adding the same item twice makes quantity 2, + and - and Remove work', asy
   await page.getByRole('button', { name: 'Add to cart' }).click();
   await page.goto('/cart');
   await expect(page.locator('.qty b')).toHaveText('2');
-  await expect(page.getByText('PKR 10000').first()).toBeVisible();
+  await expect(page.getByText('PKR 10,000').first()).toBeVisible();
   await page.getByRole('button', { name: '-' }).click();
   await page.getByRole('button', { name: '-' }).click();            // never goes below 1
   await expect(page.locator('.qty b')).toHaveText('1');

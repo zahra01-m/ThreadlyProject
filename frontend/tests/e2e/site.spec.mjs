@@ -226,6 +226,12 @@ test('product page: main picture is optimised and visible', async ({ page }) => 
   expect(await img.evaluate((i) => i.naturalWidth)).toBeGreaterThan(0);
 });
 
+test('admin dashboard: system check and sample data panels are shown', async ({ page }) => {
+  await open(page, '/admin', 'admin');
+  await expect(page.getByText('System check')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Load sample data' })).toBeVisible();
+});
+
 test('admin orders: loads the first page of orders (and shows no "load more" when there are few)', async ({ page }) => {
   const asked = [];
   page.on('request', (r) => { if (r.url().includes('/api/orders')) asked.push(r.url()); });

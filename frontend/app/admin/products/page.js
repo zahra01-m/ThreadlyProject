@@ -6,7 +6,7 @@ import { menu } from '../../../lib/categories';
 import { toast } from '../../../lib/toast';
 
 const PER = 20;
-const blank = () => ({ name: '', price: '', description: '', image: '', sizeChart: '', categories: [],
+const blank = () => ({ name: '', price: '', comparePrice: '', fabric: '', care: '', highlights: '', description: '', image: '', sizeChart: '', categories: [],
   variants: ['S', 'M', 'L'].map((size) => ({ size, color: 'As shown', stock: 10 })) });
 const total = (p) => (p.variants || []).reduce((s, v) => s + (Number(v.stock) || 0), 0);
 
@@ -36,7 +36,7 @@ export default function AdminProducts() {
 
   const openNew = (copyOf) => { setId(null); setMsg(''); setForm(copyOf ? { ...blank(), ...copyOf, name: copyOf.name + ' (copy)', categories: [...(copyOf.categories || [])],
     variants: copyOf.variants.map(({ size, color, stock }) => ({ size, color, stock })) } : blank()); };
-  const openEdit = (p) => { setId(p._id); setMsg(''); setForm({ name: p.name, price: p.price, description: p.description || '', image: p.image || '', sizeChart: p.sizeChart || '',
+  const openEdit = (p) => { setId(p._id); setMsg(''); setForm({ name: p.name, price: p.price, comparePrice: p.comparePrice || '', fabric: p.fabric || '', care: p.care || '', highlights: (p.highlights || []).join('\n'), description: p.description || '', image: p.image || '', sizeChart: p.sizeChart || '',
     categories: [...(p.categories || [])], variants: (p.variants || []).map(({ size, color, stock }) => ({ size, color, stock })) }); };
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const setV = (i, k, v) => setForm({ ...form, variants: form.variants.map((x, n) => (n === i ? { ...x, [k]: v } : x)) });
@@ -65,7 +65,7 @@ export default function AdminProducts() {
     if (!variants.length || variants.some((v) => !v.size || !Number.isInteger(v.stock) || v.stock < 0)) return setMsg('Each size needs a name and a stock number (0 or more)');
     setBusy(true);
     try {
-      await api(id ? `/api/products/${id}` : '/api/products', id ? 'PUT' : 'POST', { ...form, name: form.name.trim(), price: Number(form.price), variants });
+      await api(id ? `/api/products/${id}` : '/api/products', id ? 'PUT' : 'POST', { ...form, name: form.name.trim(), price: Number(form.price), comparePrice: form.comparePrice === '' ? '' : Number(form.comparePrice), variants });
       toast(id ? 'Product updated' : 'Product added'); setForm(null); setMsg(''); load();
     } catch (err) { setMsg(err.message); }
     setBusy(false);
@@ -114,7 +114,11 @@ export default function AdminProducts() {
         <form onSubmit={save}>
           <label>Name<input value={form.name} onChange={set('name')} required /></label>
           <label>Price (PKR)<input type="number" min="0" value={form.price} onChange={set('price')} required /></label>
+          <label>Old price (PKR) <small>optional: shown crossed out, e.g. before a sale</small><input type="number" min="0" value={form.comparePrice} onChange={set('comparePrice')} /></label>
           <label>Description<textarea rows="3" value={form.description} onChange={set('description')} /></label>
+          <label>Highlights <small>one per line, shown as ticks</small><textarea rows="3" placeholder={'Soft cotton lawn\nEmbroidered neckline'} value={form.highlights} onChange={set('highlights')} /></label>
+          <label>Fabric<input value={form.fabric} onChange={set('fabric')} placeholder="e.g. Cotton lawn" /></label>
+          <label>Care instructions<input value={form.care} onChange={set('care')} placeholder="e.g. Dry clean only" /></label>
           <label>Picture</label>
           <div className="ap-img">
             {form.image ? <img src={form.image} alt="Preview" /> : null}

@@ -26,6 +26,17 @@ export function cleanProduct(body = {}, { partial = false } = {}) {
   }
   if (has('description')) out.description = text(body.description, 5000, 'Description');
   if (has('image')) out.image = image(body.image);
+  if (has('comparePrice')) {
+    const c = body.comparePrice === '' || body.comparePrice === null ? undefined : Math.round(Number(body.comparePrice));
+    if (c !== undefined && (!Number.isFinite(c) || c < 0 || c > 10_000_000)) throw new Error('Old price must be a number, 0 or more');
+    out.comparePrice = c;
+  }
+  if (has('fabric')) out.fabric = text(body.fabric, 200, 'Fabric');
+  if (has('care')) out.care = text(body.care, 500, 'Care instructions');
+  if (has('highlights')) {
+    const list = Array.isArray(body.highlights) ? body.highlights : String(body.highlights || '').split('\n');
+    out.highlights = list.map((h) => text(h, 120, 'Highlight')).filter(Boolean).slice(0, 8);
+  }
   if (has('sizeChart')) out.sizeChart = text(body.sizeChart, 2000, 'Size chart notes');
   if (has('variants')) {
     if (!Array.isArray(body.variants) || body.variants.length > 100) throw new Error('Sizes must be a list (max 100)');

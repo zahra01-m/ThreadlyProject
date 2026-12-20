@@ -15,6 +15,6 @@ export default function Wishlist() {
     {msg && <p>{msg} <Link href="/login">{t('Login')}</Link></p>}
     {items && !items.length && !msg && <div className="empty"><div className="emoji">♡</div>
       <h2>{t('Your wishlist is empty')}</h2><p>{t('Tap the heart on any product to save it here.')}</p><Link className="btn" href="/">{t('Start shopping')}</Link></div>}
-    <div className="grid">{(items || []).map((p) => <ProductCard key={p._id} p={p} saved onUnsave={(id) => setItems((l) => l.filter((x) => x._id !== id))} />)}</div>
+    <div className="grid">{(items || []).map((p, i) => <ProductCard key={p._id} p={p} priority={i < 4} saved onUnsave={(id) => setItems((l) => l.filter((x) => x._id !== id))} />)}</div>
   </>);
 }

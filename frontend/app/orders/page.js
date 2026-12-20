@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { track } from '../../lib/track';
 import CardForm, { readCard } from '../card-form';
 import { usePolicy } from '../../lib/policy';
+import { money } from '../../lib/cart';
 
 const STEPS = ['Pending', 'Shipped', 'Delivered'];
 const METHODS = { cod: 'Cash on delivery', card: 'Debit / Credit card', wallet: 'JazzCash / Easypaisa / Bank transfer', points: 'Points' };
@@ -123,15 +124,23 @@ export default function Orders() {
   const cancel = (id) => api(`/api/orders/${id}/cancel`, 'POST').then(load).catch((e) => setMsg(e.message));
   return (<>
     <h1>{t('My Orders')}</h1>{msg && <p className="okmsg" role="status">{msg}</p>}
-    {orders.map((o) => <div className="card" key={o._id}>
-      <b>{t('Order')} {o._id.slice(-6)}</b> <small>{fmt(o.createdAt)}</small>:  {o.items.map((i) => `${i.name} x${i.qty}`).join(', ')}<br />
-      {t('Total')} PKR {o.total} ({t('delivery')} PKR {o.deliveryFee || 0}) | {t(METHODS[o.paymentMethod] || '')}{o.cardLast4 && <> ({o.cardBrand} •••• {o.cardLast4})</>} | {t('Payment')}: <span className={`pill ${String(o.paymentStatus).replace(/ /g, '-')}`}>{t(o.paymentStatus)}</span><br />
-      {t('Deliver to')}: {o.name}, {o.address}, {o.city}
+    {orders.map((o) => <div className="card order" key={o._id}>
+      <div className="order-head">
+        <div><b>{t('Order')} #{o._id.slice(-6).toUpperCase()}</b><br /><small>{fmt(o.createdAt)}</small></div>
+        <div className="order-total"><b>PKR {money(o.total)}</b><br /><span className={`pill ${o.status}`}>{t(o.status)}</span></div>
+      </div>
+      <ul className="order-items">{o.items.map((i, n) => <li key={n}><span>{i.name} <small>({i.size}{i.color && i.color !== 'As shown' ? `, ${i.color}` : ''}) x{i.qty}</small></span><span>PKR {money(i.price * i.qty)}</span></li>)}</ul>
+      <p className="order-meta">{t(METHODS[o.paymentMethod] || '')}{o.cardLast4 && <> ({o.cardBrand} •••• {o.cardLast4})</>} · {t('Payment')}: <span className={`pill ${String(o.paymentStatus).replace(/ /g, '-')}`}>{t(o.paymentStatus)}</span><br />
+        {t('Deliver to')}: {o.name}, {o.address}, {o.city}</p>
       {o.status === 'Cancelled' ? <p><b>{t('Cancelled')}</b></p> :
         <div className="steps">{STEPS.map((s, n) => <span key={s} className={n <= STEPS.indexOf(o.status) ? 'on' : ''}>{t(s)}</span>)}</div>}
       {o.trackingNumber && <p>{t('Courier')}: {o.courier} | {t('Tracking')}: <b>{o.trackingNumber}</b></p>}
-      {o.status === 'Pending' && o.paymentMethod === 'card' && o.paymentStatus === 'Unpaid' && <PayNow order={o} done={(m) => { setMsg(m); load(); }} />}
-      {o.status === 'Pending' && <button onClick={() => cancel(o._id)}>{t('Cancel order')}</button>}
+      <div className="row">
+        {o.status === 'Pending' && o.paymentMethod === 'card' && o.paymentStatus === 'Unpaid' && <PayNow order={o} done={(m) => { setMsg(m); load(); }} />}
+        <Link className="btn ghostbtn" href={`/orders/${o._id}`}>🧾 {t('Receipt')}</Link>
+        {o.status === 'Delivered' && o.items[0]?.product && <Link className="btn ghostbtn" href={`/product/${o.items[0].product}#reviews`}>⭐ {t('Write a review')}</Link>}
+        {o.status === 'Pending' && <button className="ghost" onClick={() => window.confirm(t('Cancel this order?')) && cancel(o._id)}>{t('Cancel order')}</button>}
+      </div>
       <ReturnBox order={o} done={(m) => { setMsg(m); load(); }} />
     </div>)}
     {!orders.length && !msg && <div className="empty"><div className="emoji">📦</div><p>{t('No orders yet')}</p><Link className="btn" href="/">{t('Start shopping')}</Link></div>}

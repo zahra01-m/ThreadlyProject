@@ -20,6 +20,7 @@ import { accounts, createUser, sendVerification } from './accounts.js';
 import { chartFor } from './sizecharts.js';
 import { sendWelcome } from './mail.js';
 import { cleanProduct } from './productdata.js';
+import { applySales, cardOptions } from './pricing.js';
 import helmet from 'helmet';
 
 const app = express();
@@ -94,14 +95,15 @@ app.get('/api/products', async (req, res) => {
   const limit = Math.min(Math.max(parseInt(req.query.limit) || 0, 0), 100);
   let cursor = Product.find(filter).sort(order);
   if (limit) {
-    cursor = cursor.select('name price image categories').skip(Math.max(parseInt(req.query.skip) || 0, 0)).limit(limit);
+    cursor = cursor.select('name price comparePrice image categories variants.size variants.color variants.stock').skip(Math.max(parseInt(req.query.skip) || 0, 0)).limit(limit);
     res.set('Cache-Control', 'public, max-age=20');
+    return res.json((await applySales(await cursor.lean())).map(cardOptions));
   }
   res.json(await cursor.lean());
 });
 app.get('/api/products/:id', async (req, res) => {
   const p = mongoose.isValidObjectId(req.params.id) && await Product.findById(req.params.id);
-  p ? res.json({ ...p.toObject(), sizeChartRows: chartFor(p) }) : fail(res, 404, 'Product not found');
+  p ? res.json({ ...(await applySales(p)), sizeChartRows: chartFor(p) }) : fail(res, 404, 'Product not found');
 });
 app.post('/api/products', auth, admin, async (req, res) => {
   try { res.status(201).json(await Product.create(cleanProduct(req.body))); } catch (e) { fail(res, 400, e.message); }

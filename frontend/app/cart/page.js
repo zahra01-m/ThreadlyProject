@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { api, getCart, saveCart } from '../../lib/api';
 import { track } from '../../lib/track';
+import { money } from '../../lib/cart';
 import CardForm, { readCard } from '../card-form';
 
 const LABELS = { cod: 'Cash on delivery', card: 'Debit / Credit card', wallet: 'JazzCash / Easypaisa / Bank transfer' };
@@ -27,6 +28,7 @@ export default function Cart() {
   const change = (set) => (e) => { set(e.target.type === 'checkbox' ? e.target.checked : e.target.value); setQuote(null); };
   const setQty = (n, q) => update(cart.map((x, k) => k === n ? { ...x, qty: Math.max(1, q) } : x));
   const subtotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
+  const saved = cart.reduce((s, i) => s + (i.oldPrice > i.price ? (i.oldPrice - i.price) * i.qty : 0), 0);
 
   async function check() {
     try { const q = await api('/api/orders/quote', 'POST', { items: cart, coupon, usePoints, city }); setQuote(q); setMsg(''); track('begin_checkout', { value: q.total }); }
@@ -62,7 +64,9 @@ export default function Cart() {
       <p>{t('Order')} <b>{done.id.slice(-6)}</b> · PKR {done.total}{done.card && <> · {done.card}</>}</p>
       {done.paid === false && <p className="errmsg">{done.error}<br /><small>{t('You can pay again from My Orders. Unpaid card orders are released after {{n}} minutes.', { n: cfg?.holdMinutes || 60 })}</small></p>}
       {done.method === 'wallet' && <p>{t('We confirm your payment before shipping.')}</p>}
-      <Link className="btn" href="/orders">{t('Go to my orders')}</Link>{' '}<Link className="btn ghostbtn" href="/">{t('Continue shopping')}</Link>
+      {done.method === 'cod' && <p>{t('Please keep the cash ready. You pay when the parcel arrives.')}</p>}
+      <p><small>{t('We sent the details to your email.')}</small></p>
+      <Link className="btn" href={`/orders/${done.id}`}>{t('View receipt')}</Link>{' '}<Link className="btn ghostbtn" href="/orders">{t('Go to my orders')}</Link>{' '}<Link className="btn ghostbtn" href="/">{t('Continue shopping')}</Link>
     </div>);
   if (loaded && !cart.length) return (
     <div className="empty"><div className="emoji">🛍️</div>
@@ -76,7 +80,8 @@ export default function Cart() {
         <div className="card cart-item" key={`${i.product}-${i.size}-${i.color}`}>
           {i.image ? <img src={i.image} alt="" /> : <div className="ph">{i.name[0]}</div>}
           <div style={{ flex: 1 }}>
-            <b>{i.name}</b><br /><small>{i.size} / {i.color}</small><br /><span className="price">PKR {i.price * i.qty}</span>
+            <b>{i.name}</b><br /><small>{i.size}{i.color && i.color !== 'As shown' ? ` / ${i.color}` : ''}</small><br />
+            <span className="pricebox"><b className="price">PKR {money(i.price * i.qty)}</b>{i.oldPrice > i.price && <s className="was">PKR {money(i.oldPrice * i.qty)}</s>}</span>
           </div>
           <div className="qty"><button onClick={() => setQty(n, i.qty - 1)} aria-label="-">−</button><b>{i.qty}</b><button onClick={() => setQty(n, i.qty + 1)} aria-label="+">+</button></div>
           <button className="ghost" onClick={() => update(cart.filter((_, k) => k !== n))}>{t('Remove')}</button>
@@ -84,7 +89,8 @@ export default function Cart() {
       ))}</div>
       <aside className="card summary">
         <h2>{t('Order summary')}</h2>
-        <p>{t('Subtotal')}: <b>PKR {subtotal}</b></p>
+        <p>{t('Subtotal')}: <b>PKR {money(subtotal)}</b></p>
+        {saved > 0 && <p className="okmsg">🏷️ {t('You are saving')} PKR {money(saved)}</p>}
         {cfg && <>
           <select value={city} onChange={change(setCity)}>
             <option value="">{t('Choose your city')}</option>{cfg.cities.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
