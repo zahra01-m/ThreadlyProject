@@ -22,7 +22,7 @@ export const metadata = {
 export default function Layout({ children }) {
   return (
     <html lang="en" data-scroll-behavior="smooth">
-    <body><Providers>
+    <body suppressHydrationWarning><Providers>
       <Announce />
       <header><Nav /><Menu /></header>
       <main><SaleBanner />{children}</main>

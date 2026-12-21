@@ -35,7 +35,7 @@ export default function AdminProducts() {
   const slice = shown.slice((cur - 1) * PER, cur * PER);
 
   const openNew = (copyOf) => { setId(null); setMsg(''); setForm(copyOf ? { ...blank(), ...copyOf, name: copyOf.name + ' (copy)', categories: [...(copyOf.categories || [])],
-    variants: copyOf.variants.map(({ size, color, stock }) => ({ size, color, stock })) } : blank()); };
+    variants: (copyOf.variants || []).map(({ size, color, stock }) => ({ size, color, stock })) } : blank()); };
   const openEdit = (p) => { setId(p._id); setMsg(''); setForm({ name: p.name, price: p.price, comparePrice: p.comparePrice || '', fabric: p.fabric || '', care: p.care || '', highlights: (p.highlights || []).join('\n'), description: p.description || '', image: p.image || '', sizeChart: p.sizeChart || '',
     categories: [...(p.categories || [])], variants: (p.variants || []).map(({ size, color, stock }) => ({ size, color, stock })) }); };
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });

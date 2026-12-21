@@ -3,7 +3,8 @@
 //  - retry with a short wait when Google says "busy" (429 / 500 / 503)
 //  - automatic fallback to another model if the first one is overloaded or retired
 //  - safe JSON parsing (even if the model wraps the answer in ```json fences)
-const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
+// Google retires models for new keys (2.5 and 2.0 now answer 404), so the light 3.x models come first; the live list from discover() is tried too
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest'];
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 let lastGood = null; // remember the model that worked, start with it next time
 
@@ -32,7 +33,8 @@ async function discover(force = false) {
 async function modelList() {
   const first = [lastGood, process.env.GEMINI_MODEL].filter(Boolean);
   const live = await discover();
-  return [...new Set([...first, ...live.slice(0, 3), ...FALLBACK_MODELS])].slice(0, 6);
+  const stable = FALLBACK_MODELS.filter((m) => live.includes(m)); // known fast models this key can use come before the newest (often slower) ones
+  return [...new Set([...first, ...stable, ...live.slice(0, 3), ...FALLBACK_MODELS])].slice(0, 6);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -71,6 +73,8 @@ export async function askJSON(input, { system, timeout = 15000, total = 30000 } 
     ? input.map((m) => ({ role: m.role, parts: [{ text: m.text }] }))
     : [{ role: 'user', parts: [{ text: input }] }];
   let lastError = 'unknown error';
+  const tried = []; // what happened with each model, so the admin sees the real reason for every one
+  const note = (m) => { lastError = m; tried.push(m); };
 
   for (const model of await modelList()) {
     if (Date.now() - started > total - 1500) break;
@@ -89,25 +93,26 @@ export async function askJSON(input, { system, timeout = 15000, total = 30000 } 
         const { status, ok, data } = await callOnce(model, body, Math.min(timeout, left));
         if (ok) {
           const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
-          if (!text) { lastError = `${model}: empty answer (${data.candidates?.[0]?.finishReason || 'no candidates'})`; break; }
+          if (!text) { note(`${model}: empty answer (${data.candidates?.[0]?.finishReason || 'no candidates'})`); break; }
           const parsed = parseJSON(text);
           lastGood = model;
           return parsed;
         }
-        lastError = `${model}: ${status} ${data.error?.message || ''}`.trim();
+        note(`${model}: ${status} ${data.error?.message || ''}`.trim().slice(0, 160));
         if (status === 401 || status === 403 || (status === 400 && /api key/i.test(data.error?.message || ''))) {
           const e = new Error('Gemini rejected the API key. Check GEMINI_API_KEY in backend/.env'); e.code = 'auth'; throw e;
         }
+        if (status === 429 && /quota/i.test(data.error?.message || '')) break; // this model's free limit is used up: waiting will not help, try the next model at once
         if (status === 429 || status >= 500) { await sleep(700 * (attempt + 1)); continue; } // busy: wait, retry, then next model
         break; // 400 / 404 (wrong or retired model): go to the next model at once
       } catch (e) {
         if (e.code === 'auth') throw e;
-        lastError = `${model}: ${e.name === 'AbortError' ? 'timed out' : e.message}`;
+        note(`${model}: ${e.name === 'AbortError' ? 'timed out' : e.message}`);
         if (e.name !== 'AbortError') break; // JSON or network problem: next model
       }
     }
   }
-  const e = new Error(lastError); e.code = 'busy';
+  const e = new Error(tried.length ? tried.join(' | ') : lastError); e.code = 'busy';
   throw e;
 }
 
