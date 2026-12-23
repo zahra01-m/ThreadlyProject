@@ -7,7 +7,7 @@ import { shipping, FREE_FROM } from './delivery.js';
 // `sample: true`, so "Remove sample data" deletes exactly that and nothing else. Products and stock are never changed.
 export const SAMPLE_PASSWORD = 'Sample@123';
 const PEOPLE = [
-  ['Ayesha Khan', 'Lahore'], ['Hira Malik', 'Karachi'], ['Sana Ahmed', 'Islamabad'], ['Maryam Siddiqui', 'Faisalabad'],
+  ['Zahra Ali', 'Lahore'], ['Ayesha Khan', 'Lahore'], ['Hira Malik', 'Karachi'], ['Sana Ahmed', 'Islamabad'], ['Maryam Siddiqui', 'Faisalabad'],
   ['Zoya Butt', 'Multan'], ['Fatima Noor', 'Rawalpindi'], ['Iqra Rauf', 'Vehari'], ['Hania Tariq', 'Peshawar'],
 ];
 export const emailOf = (name) => `${name.split(' ')[0].toLowerCase()}.sample@example.com`; // example.com never receives real mail
@@ -71,10 +71,14 @@ export async function loadSample({ adminId, reset = false } = {}) {
   const hash = await bcrypt.hash(SAMPLE_PASSWORD, 8);
 
   // ---- customers ----
-  const users = await User.insertMany(PEOPLE.map(([name, city], i) => ({
-    name, email: emailOf(name), passwordHash: hash, role: 'customer', emailVerified: true, referralCode: `THSMP${i + 1}`, sample: true,
-    wishlist: Array.from({ length: 3 + (i % 3) }, () => pick(pool)._id),
-  })));
+  // An account with a sample email may already exist (for example, signed up by hand). Reuse it instead of failing.
+  const users = [];
+  for (const [i, [name, city]] of PEOPLE.entries()) {
+    users.push(await User.findOneAndUpdate({ email: emailOf(name) }, {
+      $set: { name, passwordHash: hash, role: 'customer', emailVerified: true, sample: true, wishlist: Array.from({ length: 3 + (i % 3) }, () => pick(pool)._id) },
+      $setOnInsert: { referralCode: `THSMP${i + 1}` },
+    }, { upsert: true, new: true }));
+  }
   const cityOf = Object.fromEntries(PEOPLE.map(([n, c]) => [n, c]));
 
   // ---- coupons and a flash sale ----
@@ -125,6 +129,19 @@ export async function loadSample({ adminId, reset = false } = {}) {
   const recent = docs.filter((o) => o.status === 'Delivered' && now - +o.deliveredAt < 6 * day && !o.user.equals?.(adminId));
   if (recent[0]) recent[0].returnReq = { kind: 'Return', reason: 'Wrong size / fit', details: 'The size is a little tight on the shoulders.', items: [0], status: 'Requested', requestedAt: new Date(now - 0.5 * day) };
   if (recent[1]) recent[1].returnReq = { kind: 'Exchange', reason: 'Colour or fabric different from photos', details: 'Would like the same design in another colour.', items: [0], status: 'Approved', requestedAt: new Date(now - 1.5 * day), adminNote: 'Please send the parcel back with the original tag.' };
+  // Zahra (the first customer) always gets two delivered orders: one with a return already requested, and one to try a return on
+  [true, false].forEach((withReturn, n) => {
+    const p = pool[n], v = p.variants.find((x) => x.stock > 0) || p.variants[0];
+    const fee = p.price >= FREE_FROM ? 0 : (shipping('Lahore')?.fee ?? 350);
+    const createdAt = new Date(now - (5 - n) * day), deliveredAt = new Date(now - (2 - n) * day);
+    docs.push({
+      user: users[0]._id, items: [{ product: p._id, name: p.name, price: p.price, size: v.size, color: v.color, qty: 1 }],
+      total: p.price + fee, discount: 0, deliveryFee: fee, name: users[0].name, phone: '03001234567', address: 'House 12, Street 4, Lahore', city: 'Lahore',
+      paymentMethod: 'cod', paymentStatus: 'Paid', status: 'Delivered', courier: COURIERS[n], trackingNumber: `100000000${n + 1}`,
+      deliveredAt, pointsAwarded: true, sample: true, createdAt, updatedAt: deliveredAt,
+      ...(withReturn && { returnReq: { kind: 'Return', reason: 'Wrong size / fit', details: 'The size is too tight, I would like to return it.', items: [0], status: 'Requested', requestedAt: new Date(now - 3600e3) } }),
+    });
+  });
   const orders = await Order.insertMany(docs, { timestamps: false });
 
   // points for delivered orders (1 point per PKR 100)

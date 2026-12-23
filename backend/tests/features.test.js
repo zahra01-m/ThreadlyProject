@@ -55,7 +55,7 @@ test('sample data: load, once only, customers can log in, products untouched, re
   assert.equal((await request(app).post('/api/admin/sample').set(cust.h)).status, 403);
   const first = await request(app).post('/api/admin/sample').set(admin.h).send({});
   assert.equal(first.status, 201, JSON.stringify(first.body));
-  assert.equal(first.body.users, 8); assert.ok(first.body.orders >= 30); assert.ok(first.body.reviews >= 8);
+  assert.equal(first.body.users, 9); assert.ok(first.body.orders >= 30); assert.ok(first.body.reviews >= 8);
   assert.equal((await request(app).post('/api/admin/sample').set(admin.h).send({})).body.already, true);
   const login = await request(app).post('/api/login').send({ email: 'ayesha.sample@example.com', password: 'Sample@123' });
   assert.equal(login.status, 200);
